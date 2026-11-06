@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>VFC Analyser</title>
+<!-- Apply a saved theme before anything is drawn, so the page never flashes the wrong colours -->
+<script>try { const t = localStorage.getItem("vfc.theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='10' fill='none' stroke='%231b6e66' stroke-width='2'/%3E%3Ccircle cx='12' cy='12' r='3.2' fill='%231b6e66'/%3E%3C/svg%3E">
+<!-- the fonts ship with the app (static/fonts/), so they work offline -->
+<link rel="preload" href="/static/fonts/source-sans-3-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/static/fonts/source-serif-4-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/fonts/fonts.css">
+<link rel="stylesheet" href="/static/style.css">
+<script type="module" src="/static/js/main.js"></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+
+<main class="page" id="main" tabindex="-1">
+
+  <!-- ============ TOP ROW (every screen): product mark or back link, then theme and sign out ============ -->
+  <div class="top" id="top">
+    <a class="brand" id="brand" href="#/" translate="no">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10.5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="12" cy="12" r="6.2" fill="none" stroke="currentColor" stroke-width="1.5" opacity=".45"/><circle cx="12" cy="12" r="2.6" fill="var(--accent)"/></svg>
+      <span>VFC Analyser</span>
+    </a>
+    <a class="back" id="back" href="#/" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+      <span id="backLabel">Home</span>
+    </a>
+    <div class="tools">
+      <button class="icon-btn" id="themeBtn" type="button" aria-label="Switch theme">
+        <svg id="themeIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"></svg>
+      </button>
+      <button class="btn small" id="signOut" type="button" hidden>Sign out</button>
+    </div>
+  </div>
+
+  <!-- ============ SIGN IN ============ -->
+  <section class="signin" data-screen="signin" hidden>
+    <div class="panel">
+      <div>
+        <h1>Sign in</h1>
+        <p class="sub">Run visual field tests on a paired Quest headset.</p>
+      </div>
+      <form id="signinForm" class="form" novalidate>
+        <div class="field">
+          <label for="user">Username</label>
+          <input class="input" id="user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+        </div>
+        <div class="field">
+          <label for="pass">Password</label>
+          <input class="input" id="pass" name="password" type="password" autocomplete="current-password" required>
+        </div>
+        <p class="error" id="signinError" role="alert" hidden></p>
+        <button class="btn primary block" id="signinBtn" type="submit">Sign in</button>
+      </form>
+      <p class="meta">Demo account: admin / admin</p>
+    </div>
+  </section>
+
+  <!-- ============ HOME ============ -->
+  <section data-screen="home" hidden>
+    <h1 class="greeting" id="greeting">Hello</h1>
+    <p class="sub lead" id="todayLine">&nbsp;</p>
+
+    <div class="grid">
+      <article class="panel s6 choice">
+        <h2>New participant</h2>
+        <p class="sub">Name, gender, age, visual acuity, reports and the doctor's remarks. <span id="nextIdLine"></span></p>
+        <a class="btn primary" href="#/new">Create participant</a>
+      </article>
+      <article class="panel s6 choice">
+        <h2>Continue with existing</h2>
+        <p class="sub" id="existingLine">Find a participant by name or ID.</p>
+        <form id="homeSearch" role="search">
+          <label class="sr-only" for="homeQ">Search participants</label>
+          <input class="input" id="homeQ" type="search" placeholder="Ananya, or P001…" autocomplete="off" spellcheck="false">
+          <div class="matches" id="homeMatches" hidden></div>
+        </form>
+      </article>
+
+      <div class="s12 grid" id="kpis" style="gap: var(--gap)"></div>
+
+      <article class="panel s8 col">
+        <div class="panel-head">
+          <h2>Recently added <span class="chip num" id="recentCount">0</span></h2>
+          <a class="link" href="#/participants">View all</a>
+        </div>
+        <div class="rows" id="recent"></div>
+      </article>
+      <article class="panel s4 col">
+        <div class="panel-head">
+          <h2>Headsets</h2>
+          <a class="link" href="#/headsets">Manage</a>
+        </div>
+        <div class="rows" id="homeHeadsets"></div>
+        <div class="foot"><a class="btn small" href="#/headsets">Pair a headset</a></div>
+      </article>
+    </div>
+  </section>
+
+  <!-- ============ PARTICIPANTS LIST ============ -->
+  <section data-screen="participants" hidden>
+    <div class="title-row">
+      <div><h1>Participants</h1><p class="sub" id="listSub">&nbsp;</p></div>
+      <div class="actions"><a class="btn primary" href="#/new">New participant</a></div>
+    </div>
+    <div class="toolbar">
+      <label class="sr-only" for="listQ">Search participants</label>
+      <input class="input" id="listQ" type="search" placeholder="Search by name or ID…" autocomplete="off" spellcheck="false">
+      <span class="meta" id="listCount"></span>
+    </div>
+    <article class="panel">
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr>
+            <th scope="col">Name</th><th scope="col">ID</th><th scope="col" class="num">Age</th><th scope="col">Gender</th>
+            <th scope="col">Visual acuity</th><th scope="col" class="num">Tests</th><th scope="col" class="num">Registered</th>
+            <th scope="col"><span class="sr-only">Open</span></th>
+          </tr></thead>
+          <tbody id="listRows"></tbody>
+        </table>
+      </div>
+      <div class="empty" id="listEmpty" hidden></div>
+    </article>
+  </section>
+
+  <!-- ============ NEW / EDIT PARTICIPANT (one form for both) ============ -->
+  <section data-screen="form" hidden>
+    <div class="title-row">
+      <div><h1 id="formTitle">New participant</h1><p class="sub" id="formSub">&nbsp;</p></div>
+    </div>
+    <div class="grid" style="align-items: start">
+      <form class="panel s8 form" id="pForm" novalidate>
+        <div class="field">
+          <label for="f-name">Full name</label>
+          <input class="input" id="f-name" name="name" maxlength="80" autocomplete="off" spellcheck="false" aria-describedby="e-name">
+          <p class="field-error" id="e-name"></p>
+        </div>
+        <fieldset class="field">
+          <legend>Gender</legend>
+          <div class="seg" id="f-gender" role="radiogroup" aria-describedby="e-gender"></div>
+          <p class="field-error" id="e-gender"></p>
+        </fieldset>
+        <div class="field">
+          <label for="f-age">Age</label>
+          <div class="with-unit"><input class="input num" id="f-age" name="age" type="number" inputmode="numeric" min="1" max="120" aria-describedby="e-age"><span>years</span></div>
+          <p class="field-error" id="e-age"></p>
+        </div>
+        <fieldset class="field">
+          <legend>Visual acuity</legend>
+          <div class="pair">
+            <div><label for="f-va_right">Right eye</label><select class="input" id="f-va_right" name="va_right"></select></div>
+            <div><label for="f-va_left">Left eye</label><select class="input" id="f-va_left" name="va_left"></select></div>
+          </div>
+          <p class="hint">Snellen, measured at 6 metres. Leave as “Not measured” if you don't have it yet.</p>
+          <p class="field-error" id="e-va_right"></p><p class="field-error" id="e-va_left"></p>
+        </fieldset>
+        <div class="field">
+          <span class="label" id="reportsLabel">Reports <span class="opt">optional</span></span>
+          <ul class="files" id="existingFiles" hidden></ul>
+          <label class="drop" id="drop" for="f-files">
+            <input class="sr-only" type="file" id="f-files" multiple accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" aria-labelledby="reportsLabel">
+            <b>Add reports</b>
+            <span class="meta">PDF, PNG or JPG, up to 15 MB each. You can also drop files here.</span>
+          </label>
+          <ul class="files" id="newFiles"></ul>
+          <p class="field-error" id="e-files"></p>
+        </div>
+        <div class="field">
+          <label for="f-remarks">Doctor's remarks <span class="opt">optional</span></label>
+          <textarea class="input" id="f-remarks" name="remarks" rows="5" maxlength="2000" placeholder="Wears glasses for distance; steady fixation in the practice run…"></textarea>
+          <p class="field-error" id="e-remarks"></p>
+        </div>
+        <div class="actions-row">
+          <button class="btn primary" id="saveBtn" type="submit">Create participant</button>
+          <a class="btn" id="cancelLink" href="#/">Cancel</a>
+          <span class="meta" id="saveStatus" aria-live="polite"></span>
+        </div>
+      </form>
+
+      <aside class="panel s4" style="position: sticky; top: 24px">
+        <h2>What gets saved</h2>
+        <div class="rows" id="preview" style="margin-top: 12px"></div>
+        <p class="meta" style="margin-top: 12px">Saved as one row in data/participants.csv. Reports go to data/reports/<span id="previewId">P000</span>/. The headset only ever receives the ID, never the name.</p>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ============ PARTICIPANT PROFILE ============ -->
+  <section data-screen="profile" hidden>
+    <div class="title-row">
+      <div class="who"><span class="avatar big" id="pAvatar"></span><div><h1 id="pName">&nbsp;</h1><p class="sub" id="pSub">&nbsp;</p></div></div>
+      <div class="actions"><a class="btn" id="pEdit" href="#/">Edit profile</a><a class="btn primary" id="pStart" href="#/">Start test</a></div>
+    </div>
+    <div class="grid">
+      <article class="panel s4 col">
+        <h2>Visual acuity</h2>
+        <div class="acuity">
+          <div><span class="meta">Right eye</span><b id="vaR"></b></div>
+          <div><span class="meta">Left eye</span><b id="vaL"></b></div>
+        </div>
+        <div class="foot"><span class="meta">Snellen, measured at 6 metres</span></div>
+      </article>
+      <article class="panel s8 col">
+        <h2>Doctor's remarks</h2>
+        <p class="remarks" id="pRemarks"></p>
+        <div class="foot"><span class="meta" id="pUpdated"></span><a class="link" id="pEditRemarks" href="#/">Edit remarks</a></div>
+      </article>
+      <article class="panel s4 col">
+        <div class="panel-head"><h2>Reports <span class="chip num" id="pReportCount">0</span></h2></div>
+        <ul class="files" id="pReports"></ul>
+        <label class="drop fill" id="pDrop" for="pFiles">
+          <input class="sr-only" type="file" id="pFiles" multiple accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg">
+          <b>Add reports</b>
+          <span class="meta" id="pDropNote">Choose files, or drop them here. PDF, PNG or JPG, up to 15 MB each.</span>
+        </label>
+      </article>
+      <article class="panel s8 col">
+        <div class="panel-head"><h2>Tests <span class="chip num" id="pTestCount">0</span></h2><span class="meta">Newest first</span></div>
+        <div class="rows" id="pTests"></div>
+      </article>
+    </div>
+  </section>
+
+  <!-- ============ RUN TEST ============ -->
+  <section data-screen="test" hidden>
+    <div class="title-row">
+      <div class="who"><span class="avatar big" id="tAvatar"></span><div><h1 id="tName">&nbsp;</h1><p class="sub" id="tSub">&nbsp;</p></div></div>
+    </div>
+    <div class="grid">
+      <article class="panel s8 col">
+        <div class="state-lead"><span class="state" id="stateWord">&nbsp;</span><span class="pill" id="statePill"></span></div>
+        <p class="finding" id="finding"></p>
+        <dl class="facts" id="facts"></dl>
+        <div class="track" id="track"></div>
+        <div class="foot"><span class="meta num" id="tSummary"></span><a class="link" id="tHistory" href="#/">Earlier tests</a></div>
+      </article>
+      <article class="panel s4 controls" aria-labelledby="controlsTitle">
+        <h2 id="controlsTitle">Test</h2>
+        <div class="field">
+          <label for="tHeadset">Headset</label>
+          <select class="input" id="tHeadset"></select>
+        </div>
+        <fieldset class="field">
+          <legend>Eye</legend>
+          <div class="seg" id="tEye" role="radiogroup">
+            <input type="radio" name="eye" id="eye-left" value="left"><label for="eye-left">Left</label>
+            <input type="radio" name="eye" id="eye-right" value="right"><label for="eye-right">Right</label>
+            <input type="radio" name="eye" id="eye-both" value="both" checked><label for="eye-both">Both</label>
+          </div>
+        </fieldset>
+        <button class="btn primary block" id="tMain" type="button">Start test</button>
+        <div class="row2">
+          <button class="btn" id="tSkip" type="button">Skip trial</button>
+          <button class="btn danger" id="tCancel" type="button">Cancel test</button>
+        </div>
+        <p class="meta" id="tNote" aria-live="polite"></p>
+      </article>
+    </div>
+  </section>
+
+  <!-- ============ HEADSETS ============ -->
+  <section data-screen="headsets" hidden>
+    <div class="title-row">
+      <div><h1>Headsets</h1><p class="sub" id="hsSub">&nbsp;</p></div>
+    </div>
+    <div class="grid" style="align-items: start">
+      <article class="panel s5">
+        <h2>Pair a headset</h2>
+        <form class="form" id="pairForm" novalidate>
+          <div class="field">
+            <label for="code">Code shown on the headset</label>
+            <input class="input num" id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="482 913" style="font-size: 20px; letter-spacing: .08em; height: 48px">
+            <p class="field-error" id="e-code"></p>
+          </div>
+          <div class="field">
+            <label for="hsName">Headset name <span class="opt">optional</span></label>
+            <input class="input" id="hsName" maxlength="40" autocomplete="off" placeholder="Clinic room Quest">
+          </div>
+          <div class="actions-row"><button class="btn primary" type="submit">Pair headset</button></div>
+        </form>
+        <p class="meta" style="margin-top: 14px">The code is on the headset's login panel. Demo: any 6 digits work, except 000 000.</p>
+      </article>
+      <article class="panel s7">
+        <div class="panel-head"><h2>Paired headsets <span class="chip num" id="hsCount">0</span></h2></div>
+        <div class="rows" id="hsRows"></div>
+      </article>
+    </div>
+  </section>
+
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

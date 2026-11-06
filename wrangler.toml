@@ -1,0 +1,20 @@
+name = "vfc-analyser"
+main = "app.py"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["python_workers"]
+
+# Bind to your exact domain
+routes = [
+  { pattern = "vfc.lakshaysingh.com/*", zone_name = "lakshaysingh.com" }
+]
+
+# Static assets (HTML, CSS, JS, fonts) served directly by Cloudflare CDN
+[assets]
+directory = "./static"
+binding = "ASSETS"
+
+# Cloudflare D1 Database binding
+[[d1_databases]]
+binding = "DB"
+database_name = "vfc-db"
+database_id = "003fede5-fde4-448a-8bf6-e44ab6d1582f"
