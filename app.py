@@ -23,8 +23,8 @@ ALLOWED = {
     "running": ["test.pause", "test.skipTrial", "test.cancel"],
     "paused": ["test.resume", "test.skipTrial", "test.cancel"],
     "done": ["session.end"],
-}[cite: 1]
-TRIAL_SECONDS = 1[cite: 1]
+}
+TRIAL_SECONDS = 1
 AT_LOGIN = {
     "status": "login",
     "participant": None,
@@ -35,7 +35,7 @@ AT_LOGIN = {
     "trial_started": 0,
     "test_id": None,
     "test_started": None,
-}[cite: 1]
+}
 
 headsets = {
     "quest-7f3a9c2e": {
@@ -54,112 +54,112 @@ headsets = {
     },
     "desktop-1c9e4b7a": {"name": "Unity editor", "online": True, "battery": None, **AT_LOGIN},
     "quest-b2e05d4f": {"name": "Spare Quest", "online": False, "battery": 0.41, **AT_LOGIN},
-}[cite: 1]
+}
 
 
 def require_user(request: Request):
     user = sessions.get(request.cookies.get("session"))
     if not user:
-        raise HTTPException(401, "Sign in first")[cite: 1]
+        raise HTTPException(401, "Sign in first")
     return user
 
 
 # ---------------- Web Routes ----------------
 @app.get("/")
 def home():
-    return FileResponse(HERE / "static" / "index.html")[cite: 1]
+    return FileResponse(HERE / "static" / "index.html")
 
 
 @app.post("/api/login")
 def login(body: dict, response: Response):
-    username = str(body.get("username", "")).strip()[cite: 1]
-    password = str(body.get("password", ""))[cite: 1]
+    username = str(body.get("username", "")).strip()
+    password = str(body.get("password", ""))
 
     if not storage.verify_user(username, password):
-        raise HTTPException(401, "Wrong username or password")[cite: 1]
+        raise HTTPException(401, "Wrong username or password")
 
-    token = secrets.token_urlsafe(32)[cite: 1]
-    sessions[token] = username[cite: 1]
-    response.set_cookie("session", token, httponly=True, samesite="lax", max_age=12 * 3600)[cite: 1]
-    return {"user": username}[cite: 1]
+    token = secrets.token_urlsafe(32)
+    sessions[token] = username
+    response.set_cookie("session", token, httponly=True, samesite="lax", max_age=12 * 3600)
+    return {"user": username}
 
 
 @app.post("/api/logout")
 def logout(request: Request, response: Response):
-    sessions.pop(request.cookies.get("session"), None)[cite: 1]
-    response.delete_cookie("session")[cite: 1]
-    return {"ok": True}[cite: 1]
+    sessions.pop(request.cookies.get("session"), None)
+    response.delete_cookie("session")
+    return {"ok": True}
 
 
 @app.get("/api/me")
 def me(request: Request):
-    return {"user": require_user(request)}[cite: 1]
+    return {"user": require_user(request)}
 
 
 @app.get("/api/participants")
 def list_participants(request: Request):
-    require_user(request)[cite: 1]
+    require_user(request)
     tests = storage.all_tests()
-    today = datetime.now().date().isoformat()[cite: 1]
+    today = datetime.now().date().isoformat()
     people = []
     for p in storage.all_participants():
-        mine = [t for t in tests if t["participant_id"] == p["id"]][cite: 1]
-        people.append({**p, "tests": len(mine), "last_test": max((t["started_at"] for t in mine), default="")})[cite: 1]
+        mine = [t for t in tests if t["participant_id"] == p["id"]]
+        people.append({**p, "tests": len(mine), "last_test": max((t["started_at"] for t in mine), default="")})
     return {
         "participants": people,
         "next_id": storage.next_id(),
         "tests_today": sum(t["started_at"][:10] == today for t in tests),
-    }[cite: 1]
+    }
 
 
 @app.post("/api/participants")
 def create_participant(body: dict, request: Request):
-    require_user(request)[cite: 1]
+    require_user(request)
     participant, errors = storage.create(body)
-    return {"participant": participant, "errors": errors}[cite: 1]
+    return {"participant": participant, "errors": errors}
 
 
 @app.get("/api/participants/{pid}")
 def get_participant(pid: str, request: Request):
-    require_user(request)[cite: 1]
+    require_user(request)
     participant = storage.get_participant(pid)
     if not participant:
-        raise HTTPException(404, "That participant doesn't exist")[cite: 1]
+        raise HTTPException(404, "That participant doesn't exist")
     return {
         "participant": participant,
         "reports": storage.reports_of(pid),
         "tests": storage.tests_of(pid),
         "options": {"genders": storage.GENDERS, "acuity": storage.ACUITY},
-    }[cite: 1]
+    }
 
 
 @app.get("/api/options")
 def options(request: Request):
-    require_user(request)[cite: 1]
-    return {"genders": storage.GENDERS, "acuity": storage.ACUITY, "next_id": storage.next_id()}[cite: 1]
+    require_user(request)
+    return {"genders": storage.GENDERS, "acuity": storage.ACUITY, "next_id": storage.next_id()}
 
 
 @app.put("/api/participants/{pid}")
 def update_participant(pid: str, body: dict, request: Request):
-    require_user(request)[cite: 1]
+    require_user(request)
     participant, errors = storage.update(pid, body)
-    return {"participant": participant, "errors": errors}[cite: 1]
+    return {"participant": participant, "errors": errors}
 
 
 # ---------------- Headsets ----------------
 def all_headsets():
-    hidden = ("trial_started", "test_id", "test_started")[cite: 1]
+    hidden = ("trial_started", "test_id", "test_started")
     return [
-        {"id": hid, **{k: v for k, v in h.items() if k not in hidden}, "allowed": ALLOWED[h["status"]] if h["online"] else []}[cite: 1]
+        {"id": hid, **{k: v for k, v in h.items() if k not in hidden}, "allowed": ALLOWED[h["status"]] if h["online"] else []}
         for hid, h in headsets.items()
-    ][cite: 1]
+    ]
 
 
 @app.get("/api/headsets")
 def list_headsets(request: Request):
-    require_user(request)[cite: 1]
-    return {"headsets": all_headsets()}[cite: 1]
+    require_user(request)
+    return {"headsets": all_headsets()}
 
 
 # Static assets
-app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")[cite: 1]
+app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
