@@ -1,0 +1,9 @@
+id,name,gender,age,va_right,va_left,remarks,created_at,updated_at
+P001,Ananya Rao,Female,34,6/9,6/6,"Mild myopia, wears glasses for distance. Steady fixation in the practice run.",2026-10-21T14:48:35,
+P002,Kabir Mehta,Male,58,6/12,6/18,Early glaucoma suspected in the left eye. Repeat the left-eye test in three months.,2026-10-24T13:48:35,
+P003,Meera Iyer,Female,27,6/6,6/6,No known eye conditions. Healthy control.,2026-10-26T12:48:35,
+P004,Arjun Nair,Male,41,6/9,6/9,,2026-10-28T11:48:35,
+P005,Farah Khan,Female,63,6/24,6/12,"Cataract in the right eye, surgery planned. Tires after 15 minutes; offer breaks.",2026-10-30T10:48:35,
+P006,Rohan Das,Male,19,6/5,6/6,"Healthy control. Plays VR games, comfortable with the headset.",2026-11-01T09:48:35,
+P007,Ishita Bose,Female,45,,,Acuity not measured yet; bring her last prescription next visit.,2026-11-02T08:48:35,
+P008,Ayush,Male,19,6/6,6/6,crazy guy,2026-11-02T15:50:03,2026-11-02T15:50:50
