@@ -1,0 +1,35 @@
+# Participant data never goes to git or GitHub (made-up data only; real data needs ethics approval).
+# Everything the server writes lives in data/: vfc.db, uploads/, reports/, upload_token.txt.
+data/
+data */
+*.db
+*.sqlite
+*.sqlite3
+# The upload token and Cloudflare secrets are secrets: never commit them.
+upload_token.txt
+.dev.vars
+.dev.vars.*
+.env
+.env.*
+# The simulator's saved pairing token
+simulator/.state-*.json
+
+# Local Python and Node
+.venv/
+.venv-workers/
+python_modules/
+node_modules/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Cloudflare: wrangler's local cache (holds the account id) and the website copy that tools/build_assets.py makes
+.wrangler/
+dist/
+
+# Local clutter
+.DS_Store
+static-*.zip
+
+# Local handoff notes
+handoff/

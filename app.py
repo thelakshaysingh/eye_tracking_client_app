@@ -1,61 +1,23 @@
 from datetime import datetime
 from pathlib import Path
-import re
 import secrets
-import time
-import uuid
+from urllib.parse import quote
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 import storage
+from relay.control import create_router as create_control_router
+from relay.hub import HeadsetHub
+from relay.uploads import create_router, session_record
 
 HERE = Path(__file__).resolve().parent
 app = FastAPI()
 storage.seed_if_empty()
+storage.close_open_segments()   # nothing runs before the server does: sittings left open were interrupted
 
 sessions = {}  # session token -> username
-
-ALLOWED = {
-    "login": ["patient.assign"],
-    "ready": ["test.start", "test.cancel", "session.end"],
-    "running": ["test.pause", "test.skipTrial", "test.cancel"],
-    "paused": ["test.resume", "test.skipTrial", "test.cancel"],
-    "done": ["session.end"],
-}
-TRIAL_SECONDS = 1
-AT_LOGIN = {
-    "status": "login",
-    "participant": None,
-    "eye": None,
-    "trial": 0,
-    "total": 0,
-    "results": [],
-    "trial_started": 0,
-    "test_id": None,
-    "test_started": None,
-}
-
-headsets = {
-    "quest-7f3a9c2e": {
-        "name": "Clinic room Quest",
-        "online": True,
-        "battery": 0.82,
-        "status": "running",
-        "participant": "P004",
-        "eye": "both",
-        "trial": 8,
-        "total": 24,
-        "results": ["ok", "ok", "skipped", "ok", "ok", "ok", "ok"],
-        "trial_started": time.time(),
-        "test_id": "T-seed",
-        "test_started": storage.now(),
-    },
-    "desktop-1c9e4b7a": {"name": "Unity editor", "online": True, "battery": None, **AT_LOGIN},
-    "quest-b2e05d4f": {"name": "Spare Quest", "online": False, "battery": 0.41, **AT_LOGIN},
-}
-
 
 def require_user(request: Request):
     user = sessions.get(request.cookies.get("session"))
@@ -128,9 +90,23 @@ def get_participant(pid: str, request: Request):
     return {
         "participant": participant,
         "reports": storage.reports_of(pid),
-        "tests": storage.tests_of(pid),
+        "tests": [with_completeness(t) for t in storage.tests_of(pid)],
         "options": {"genders": storage.GENDERS, "acuity": storage.ACUITY},
     }
+
+
+def with_completeness(test):
+    """A test row for the profile, plus how complete it is, whether a sitting is open now and its links (4 Dec 2026)."""
+    record = session_record(test["test_id"]) if test.get("plan") else None
+    if record:
+        test["completeness"] = record["completeness"]
+        test["states"] = [t["state"] for t in record["tests"]]          # plan order: recorded/followUp/skipped/missing
+        test["fills"] = sum(s["kind"] == "fill" for s in record["segments"])
+        test["followUps"] = [f["testId"] for f in record["followUps"]]
+        test["lastFilled"] = max((s["openedAt"] for s in record["segments"] if s["kind"] == "fill"), default=None)
+        opened = storage.open_segment_of(test["test_id"])
+        test["openOn"] = opened["headset"] if opened else None
+    return test
 
 
 @app.get("/api/options")
@@ -146,19 +122,50 @@ def update_participant(pid: str, body: dict, request: Request):
     return {"participant": participant, "errors": errors}
 
 
-# ---------------- Headsets ----------------
-def all_headsets():
-    hidden = ("trial_started", "test_id", "test_started")
-    return [
-        {"id": hid, **{k: v for k, v in h.items() if k not in hidden}, "allowed": ALLOWED[h["status"]] if h["online"] else []}
-        for hid, h in headsets.items()
-    ]
+def find_participant(pid: str):
+    participant = storage.get_participant(pid)
+    if not participant:
+        raise HTTPException(404, "That participant doesn't exist")
+    return participant
 
 
-@app.get("/api/headsets")
-def list_headsets(request: Request):
+# ---------------- Reports (PDF / PNG / JPG per participant; ported from VFC web v1) ----------------
+@app.put("/api/participants/{pid}/reports/{name}")
+async def upload_report(pid: str, name: str, request: Request):
+    """One file per request: the request's body is the file itself."""
     require_user(request)
-    return {"headsets": all_headsets()}
+    find_participant(pid)
+    if int(request.headers.get("content-length", 0) or 0) > storage.MAX_REPORT_BYTES:
+        return {"error": f"{name} is over 15 MB", "reports": storage.reports_of(pid)}
+    error = storage.save_report(pid, name, await request.body())
+    return {"error": error, "reports": storage.reports_of(pid)}
+
+
+@app.get("/api/participants/{pid}/reports/{name}")
+def download_report(pid: str, name: str, request: Request):
+    require_user(request)
+    find_participant(pid)
+    path = storage.report_path(pid, name)
+    if not path:
+        raise HTTPException(404, "That report doesn't exist")
+    return FileResponse(path, headers={"Content-Disposition": f"inline; filename*=UTF-8''{quote(path.name)}"})
+
+
+@app.delete("/api/participants/{pid}/reports/{name}")
+def delete_report(pid: str, name: str, request: Request):
+    require_user(request)
+    find_participant(pid)
+    storage.delete_report(pid, name)
+    return {"reports": storage.reports_of(pid)}
+
+
+# ---------------- Headsets: real ones, over WebSocket (relay/hub.py, relay/control.py) ----------------
+hub = HeadsetHub()
+app.include_router(create_control_router(hub, require_user))
+
+
+# ---------------- Trial uploads from the headset (relay/uploads.py) ----------------
+app.include_router(create_router(require_user))
 
 
 # Static assets

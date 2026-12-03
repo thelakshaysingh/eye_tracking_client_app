@@ -260,6 +260,8 @@ textarea.input { height: auto; min-height: 120px; padding: 10px 14px; resize: ve
 .strip i { height: 10px; border-radius: 3px; background: var(--rule); }
 .strip i.ok { background: var(--accent); }
 .strip i.skip { background: transparent; outline: 1px solid var(--control); outline-offset: -1px; }
+.strip i.none { background: transparent; outline: 1px dashed var(--rule); outline-offset: -1px; }                                 /* not in this session (follow-ups) */
+.strip i.fu { opacity: .45; }                                                /* recorded in a follow-up session */
 .pill { display: inline-flex; align-items: center; height: 22px; padding: 0 10px; border-radius: 999px; font-size: 12px; font-weight: 500; white-space: nowrap; flex: none;
   background: var(--pill-neutral-bg); color: var(--pill-neutral-ink); }
 .pill.pos { background: var(--pill-pos-bg); color: var(--pill-pos-ink); }
@@ -285,6 +287,17 @@ textarea.input { height: auto; min-height: 120px; padding: 10px 14px; resize: ve
 .cell.skip { background: transparent; border-color: var(--control); text-decoration: line-through; }
 .cell.now { border: 2px solid var(--accent); color: var(--text); }
 .cell.now.paused { border-color: var(--warning); }
+/* 12 tests per eye (2 Dec 2026): smooth pursuit 1-6, then saccadic 7-12, with a gap between the two groups */
+.groups { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.groups .cells { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.track-head .groups span { font-size: 12px; color: var(--muted); }
+button.cell { font: inherit; font-size: 12px; cursor: pointer; padding: 0; }
+button.cell:hover { border-color: var(--text); }
+.cell.sel { outline: 2px solid var(--warning); outline-offset: 2px; }
+.cell sup { font-size: 9px; margin-left: 1px; }
+.cell.none { background: transparent; border-style: dashed; opacity: .45; }  /* not in this session (4 Dec 2026) */
+.cell.fu { background: transparent; border: 1px dashed var(--accent); color: var(--text); }   /* recorded in a follow-up */
+.test-links { display: flex; gap: 12px; justify-content: flex-end; flex-wrap: wrap; margin-top: 4px; }
 .controls { display: flex; flex-direction: column; gap: 14px; }
 .controls .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 

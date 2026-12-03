@@ -1,20 +1,44 @@
+# Cloudflare Worker config for the VFC Analyser website. Deploy with pywrangler, not wrangler:
+#     uv run pywrangler dev       (local, http://localhost:8787)
+#     uv run pywrangler deploy    (needs the person's go-ahead; see handoff/DEPLOY_CLOUDFLARE.md)
+# Docs: https://developers.cloudflare.com/workers/languages/python/
 name = "vfc-analyser"
-main = "app.py"
-compatibility_date = "2026-11-01"
+main = "src/entry.py"                     # only src/ is bundled; the laptop server (app.py, relay/, storage.py) is not
+compatibility_date = "2026-12-01"
 compatibility_flags = ["python_workers"]
+workers_dev = true
 
-# Bind to your exact domain
-routes = [
-  { pattern = "vfc.lakshaysingh.com/*", zone_name = "lakshaysingh.com" }
-]
+# The custom domain from the first deploy (Lakshay's zone). Uncomment once the zone is on this Cloudflare account.
+# routes = [
+#   { pattern = "vfc.lakshaysingh.com/*", zone_name = "lakshaysingh.com" }
+# ]
 
-# Static assets (HTML, CSS, JS, fonts) served directly by Cloudflare CDN
+# The website (index.html, /static/...) is served by Cloudflare's asset CDN, not by Python.
+# tools/build_assets.py copies static/ into dist/ so the existing /static/... links keep working.
+[build]
+command = "python3 tools/build_assets.py"
+
 [assets]
-directory = "./static"
+directory = "./dist"
 binding = "ASSETS"
+not_found_handling = "none"
+run_worker_first = ["/api/*", "/ws"]
 
-# Cloudflare D1 Database binding
+# D1 database from the first deploy (schema.sql). Not used by src/entry.py yet; kept for the storage port.
 [[d1_databases]]
 binding = "DB"
 database_name = "vfc-db"
 database_id = "003fede5-fde4-448a-8bf6-e44ab6d1582f"
+
+# Planned, not created yet (each needs the person's go-ahead):
+# [[r2_buckets]]                          # trial CSVs and report PDFs (replaces data/uploads and data/reports)
+# binding = "FILES"
+# bucket_name = "vfc-files"
+#
+# [[durable_objects.bindings]]            # the headset hub: holds the /ws WebSockets (replaces relay/hub.py in memory)
+# name = "HUB"
+# class_name = "HeadsetHub"
+#
+# [[migrations]]
+# tag = "v1"
+# new_sqlite_classes = ["HeadsetHub"]

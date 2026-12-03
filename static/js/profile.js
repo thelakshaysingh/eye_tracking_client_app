@@ -1,7 +1,7 @@
 // A participant's profile: who they are, their acuity, the doctor's remarks,
 // their reports and every test they've done, each drawn as a small trial strip.
 
-import { $, api, esc, eyeWord, fillAvatar, fmtBytes, fmtDate, fmtWhen, fmtWhenInline, minutesBetween, setTop, stripHTML, toast } from "./core.js";
+import { $, api, esc, eyeWord, fillAvatar, fmtBytes, fmtDate, fmtWhen, fmtWhenInline, minutesBetween, setTop, stripHTML, toast, totalOf } from "./core.js";
 
 let current = null;   // the participant on screen
 
@@ -32,7 +32,7 @@ export async function show(pid) {
   renderReports(reports);
 
   $("pTestCount").textContent = tests.length;
-  $("pTests").innerHTML = tests.length ? tests.map(testRow).join("")
+  $("pTests").innerHTML = tests.length ? tests.map((t) => testRow(t, tests)).join("")
     : `<div class="empty"><b>No tests yet</b>Start the first one once ${esc(p.name.split(" ")[0])} is seated with the headset on.<br><a class="btn" href="#/p/${esc(p.id)}/test">Start test</a></div>`;
 }
 
@@ -70,16 +70,37 @@ for (const type of ["dragenter", "dragover"]) drop.addEventListener(type, (e) =>
 for (const type of ["dragleave", "drop"]) drop.addEventListener(type, () => drop.classList.remove("over"));
 drop.addEventListener("drop", (e) => { e.preventDefault(); upload(e.dataTransfer.files); });
 
-function testRow(t) {
+function testRow(t, all) {
   const results = t.results ? t.results.split(" ") : [];
-  const ok = results.filter((r) => r === "ok").length;
-  const skipped = results.filter((r) => r === "skipped").length;
-  const total = t.eye === "both" ? 24 : 12;
-  const pill = t.outcome === "completed" ? `<span class="pill pos">Completed</span>` : `<span class="pill warn">Cancelled</span>`;
+  const c = t.completeness;                 // sessions with a plan (2 Dec 2026 on); see relay/uploads.py completeness()
+  const ok = c ? c.recorded : results.filter((r) => r === "ok").length;
+  const skipped = c ? c.skipped : results.filter((r) => r === "skipped").length;
+  const total = c ? c.of : totalOf(t.eye, t.results);
+  const main = t.outcome === "completed" ? "Completed" : t.outcome === "running" ? "Running" : "Cancelled";
+  let pill = t.outcome === "completed" ? `<span class="pill pos">Completed</span>`
+    : t.outcome === "running" ? `<span class="pill">Running</span>` : `<span class="pill warn">Cancelled</span>`;
+  if (t.openOn) pill = `<span class="pill">Open on ${esc(t.openOn)}</span>`;
+  else if (c && t.outcome !== "running") pill = c.complete ? `<span class="pill pos">Complete</span>` : `<span class="pill warn">${c.toFill.length} to fill</span>`;
+
+  // what the row says under the pill: counts, links to linked sessions, and when it was filled in
+  const parent = t.follows && all.find((x) => x.test_id === t.follows);
+  const notes = [
+    c ? `Main run ${main.toLowerCase()}` : "",
+    parent ? `Follow-up of ${fmtWhen(parent.started_at)}` : t.follows ? "Follow-up session" : "",
+    t.fills ? `Filled in ${t.fills === 1 ? "once" : `${t.fills} times`}, last ${fmtWhen(t.lastFilled)}` : "",
+    t.followUps?.length ? `${t.followUps.length} follow-up session${t.followUps.length === 1 ? "" : "s"}` : "",
+  ].filter(Boolean).join(" · ");
+  const counts = `${ok} of ${total} recorded${skipped ? ` · ${skipped} skipped` : ""}${c?.missing ? ` · ${c.missing} not run` : ""}${c?.inFollowUp ? ` · ${c.inFollowUp} in follow-up` : ""}`;
+  const canFill = c && c.toFill.length && !t.openOn && t.outcome !== "running";
+  const links = [
+    canFill ? `<a class="link meta" href="#/p/${esc(t.participant_id)}/fill/${encodeURIComponent(t.test_id)}">Fill in missing tests</a>` : "",
+    t.plan ? `<a class="link meta" href="/api/tests/${encodeURIComponent(t.test_id)}/session" target="_blank" rel="noopener">Session record and log</a>` : "",
+  ].filter(Boolean).join("");
+  const plan = t.plan ? JSON.parse(t.plan) : null;
   return `<div class="test-row">
     <div><span class="when">${fmtWhen(t.started_at)}</span>
-      <span class="meta" style="display:block">${eyeWord(t.eye)} · ${esc(t.headset)} · ${minutesBetween(t.started_at, t.ended_at)} min</span></div>
-    <div style="text-align:right">${pill}<span class="meta num" style="display:block;margin-top:4px">${ok} of ${total} recorded${skipped ? ` · ${skipped} skipped` : ""}</span></div>
-    <div class="strip-wrap">${stripHTML(t.eye, t.results)}</div>
+      <span class="meta" style="display:block">${eyeWord(t.eye)} · ${esc(t.headset)} · ${minutesBetween(t.started_at, t.ended_at)} min</span>${notes ? `<span class="meta" style="display:block">${esc(notes)}</span>` : ""}</div>
+    <div style="text-align:right">${pill}<span class="meta num" style="display:block;margin-top:4px">${counts}</span><div class="test-links">${links}</div></div>
+    <div class="strip-wrap">${stripHTML(t.eye, t.results, plan, t.states)}</div>
   </div>`;
 }

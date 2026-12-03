@@ -6,6 +6,7 @@
 //   #/p/P001           Participant profile
 //   #/p/P001/edit      Edit profile
 //   #/p/P001/test      Run a test for this participant
+//   #/p/P001/fill/<testId>  Fill in the missing tests of a finished session (same session or a follow-up)
 //   #/headsets         Pair and manage headsets
 
 import { $, api, initTheme, setTop, state, stopPolling, whenSignedOut } from "./core.js";
@@ -23,6 +24,7 @@ const routes = [
   [/^#\/p\/(P\d+)$/, "profile", (m) => profile.show(m[1])],
   [/^#\/p\/(P\d+)\/edit$/, "form", (m) => form.show(m[1])],
   [/^#\/p\/(P\d+)\/test$/, "test", (m) => test.show(m[1])],
+  [/^#\/p\/(P\d+)\/fill\/([A-Za-z0-9_.-]+)$/, "test", (m) => test.show(m[1], m[2])],
   [/^#\/headsets$/, "headsets", () => headsets.show()],
 ];
 

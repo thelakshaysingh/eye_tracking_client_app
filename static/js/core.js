@@ -94,19 +94,47 @@ export const acuityText = (p) => (p.va_right || p.va_left ? `R ${p.va_right || "
 
 // ---------------- trials ----------------
 export const eyeWord = (eye) => ({ left: "Left eye", right: "Right eye", both: "Both eyes" })[eye] || "—";
-export const trialsFor = (eye) => (eye === "both" ? 24 : 12);
+// Tests per eye in a NEW test (2 Dec 2026: 1-6 smooth pursuit, 7-12 saccadic). The server owns the real list
+// (relay/protocol.py TRIAL_SETS, sent to this page as `plan`); this number is only a fallback for drawing.
+export const TRIALS_PER_EYE = 12;
+export const trialsFor = (eye) => (eye === "both" ? 2 : 1) * TRIALS_PER_EYE;
 const eyesOf = (eye) => (eye === "both" ? ["left", "right"] : [eye]);
+/** Trials per eye of a test, from its total (a live test) or its results (older tests had 1 or 12). */
+export const perEye = (eye, total) => Math.max(1, Math.ceil((total || trialsFor(eye)) / eyesOf(eye).length));
+export const totalOf = (eye, results) => perEye(eye, results ? results.split(" ").length : trialsFor(eye)) * eyesOf(eye).length;
 
-/** The small trial strip in a participant's test history: one row of 12 cells per eye. */
-export function stripHTML(eye, results) {
+/** A test in words, from its plan entry: "Left eye, test 9 (saccadic 3)". */
+export const kindNo = (item) => (item.kind === "saccadic" ? item.test - 6 : item.test);
+export const testWords = (item) => `${item.eye === "left" ? "Left" : "Right"} eye, test ${item.test} (${item.kind} ${kindNo(item)})`;
+
+/** The small trial strip in a participant's test history: one row per eye, one cell per trial.
+ *  With the session's plan (and the server's per-test states) the cells sit at their test numbers, so a follow-up
+ *  session with only some tests leaves the others empty, and tests recorded in a follow-up show as such. */
+export function stripHTML(eye, results, plan = null, states = null) {
   const list = results ? results.split(" ") : [];
+  if (plan?.length) {
+    const word = { ok: "ok", recorded: "ok", followUp: "ok fu", skipped: "skip" };
+    return ["left", "right"].filter((e) => plan.some((i) => i.eye === e)).map((e) => {
+      const items = plan.filter((i) => i.eye === e);
+      const per = Math.max(TRIALS_PER_EYE, ...items.map((i) => i.test));
+      let cells = "", ok = 0;
+      for (let k = 1; k <= per; k++) {
+        const it = items.find((i) => i.test === k);
+        const r = it ? (states ? states[plan.indexOf(it)] : list[it.trial - 1]) : null;
+        if (r === "ok" || r === "recorded" || r === "followUp") ok++;
+        cells += `<i class="${!it ? "none" : word[r] || ""}"></i>`;
+      }
+      return `<div class="strip" role="img" aria-label="${e === "left" ? "Left" : "Right"} eye: ${ok} of ${items.length} recorded"><span class="eye">${e === "left" ? "Left" : "Right"}</span>${cells}</div>`;
+    }).join("");
+  }
+  const n = perEye(eye, totalOf(eye, results));
   return eyesOf(eye).map((e, row) => {
     let cells = "";
-    for (let k = 0; k < 12; k++) {
-      const r = list[row * 12 + k];
+    for (let k = 0; k < n; k++) {
+      const r = list[row * n + k];
       cells += `<i class="${r === "ok" ? "ok" : r === "skipped" ? "skip" : ""}"></i>`;
     }
-    return `<div class="strip" role="img" aria-label="${e === "left" ? "Left" : "Right"} eye: ${list.slice(row * 12, row * 12 + 12).filter((r) => r === "ok").length} of 12 recorded"><span class="eye">${e === "left" ? "Left" : "Right"}</span>${cells}</div>`;
+    return `<div class="strip" role="img" aria-label="${e === "left" ? "Left" : "Right"} eye: ${list.slice(row * n, row * n + n).filter((r) => r === "ok").length} of ${n} recorded"><span class="eye">${e === "left" ? "Left" : "Right"}</span>${cells}</div>`;
   }).join("");
 }
 
@@ -114,7 +142,8 @@ export function stripHTML(eye, results) {
 export function headsetWords(h) {
   if (!h.online) return "Off or asleep";
   return { login: "Waiting at login", ready: `Ready · ${h.participant}`, running: `Testing ${h.participant}`,
-           paused: `Paused · ${h.participant}`, done: `Finished · ${h.participant}` }[h.status] || h.status;
+           paused: `Paused · ${h.participant}`, done: `Finished · ${h.participant}`,
+           review: `Main run finished · ${h.participant}` }[h.status] || h.status;
 }
 
 // ---------------- the top row: product mark or a back link ----------------

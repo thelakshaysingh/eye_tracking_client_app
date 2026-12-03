@@ -247,16 +247,38 @@
         <fieldset class="field">
           <legend>Eye</legend>
           <div class="seg" id="tEye" role="radiogroup">
-            <input type="radio" name="eye" id="eye-left" value="left"><label for="eye-left">Left</label>
+            <input type="radio" name="eye" id="eye-left" value="left" checked><label for="eye-left">Left</label>
             <input type="radio" name="eye" id="eye-right" value="right"><label for="eye-right">Right</label>
-            <input type="radio" name="eye" id="eye-both" value="both" checked><label for="eye-both">Both</label>
+            <input type="radio" name="eye" id="eye-both" value="both"><label for="eye-both">Both</label>
           </div>
         </fieldset>
-        <button class="btn primary block" id="tMain" type="button">Start test</button>
-        <div class="row2">
-          <button class="btn" id="tSkip" type="button">Skip trial</button>
-          <button class="btn danger" id="tCancel" type="button">Cancel test</button>
+        <div id="tFill" hidden>
+          <fieldset class="field">
+            <legend>Fill in as</legend>
+            <div class="seg" id="tFillMode" role="radiogroup">
+              <input type="radio" name="fillmode" id="fm-reopen" value="reopen" checked><label for="fm-reopen">Same session</label>
+              <input type="radio" name="fillmode" id="fm-followup" value="followup"><label for="fm-followup">New session</label>
+            </div>
+          </fieldset>
+          <div class="field">
+            <label for="tReason">Reason</label>
+            <select class="input" id="tReason">
+              <option value="">Choose a reason</option>
+              <option>Participant tired</option>
+              <option>Technical problem</option>
+              <option>Ran out of time</option>
+              <option value="other">Other</option>
+            </select>
+            <input class="input" id="tReasonOther" maxlength="200" autocomplete="off" placeholder="Say why" hidden style="margin-top: 8px">
+          </div>
         </div>
+        <button class="btn primary block" id="tMain" type="button">Start test</button>
+        <button class="btn block" id="tRetake" type="button" hidden>Repeat selected</button>
+        <div class="row2">
+          <button class="btn" id="tSkip" type="button">Skip test</button>
+          <button class="btn" id="tRepeat" type="button">Repeat test</button>
+        </div>
+        <button class="btn danger block" id="tCancel" type="button">Cancel test</button>
         <p class="meta" id="tNote" aria-live="polite"></p>
       </article>
     </div>
@@ -278,11 +300,11 @@
           </div>
           <div class="field">
             <label for="hsName">Headset name <span class="opt">optional</span></label>
-            <input class="input" id="hsName" maxlength="40" autocomplete="off" placeholder="Clinic room Quest">
+            <input class="input" id="hsName" maxlength="40" autocomplete="off" placeholder="Leave empty to use the model, e.g. Meta Quest Pro">
           </div>
           <div class="actions-row"><button class="btn primary" type="submit">Pair headset</button></div>
         </form>
-        <p class="meta" style="margin-top: 14px">The code is on the headset's login panel. Demo: any 6 digits work, except 000 000.</p>
+        <p class="meta" style="margin-top: 14px">The code is on the headset's login panel. Without a name it is called by its model (e.g. Meta Quest Pro). The name shows on the headset's panel and updates there when you rename it.</p>
       </article>
       <article class="panel s7">
         <div class="panel-head"><h2>Paired headsets <span class="chip num" id="hsCount">0</span></h2></div>

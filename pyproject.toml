@@ -1,0 +1,32 @@
+# Python project file, laid out the way Cloudflare Python Workers expect (pywrangler, from the workers-py package).
+# pywrangler bundles [project].dependencies into the Worker; the groups below are for this laptop and CI only.
+# Cloudflare docs: https://developers.cloudflare.com/workers/languages/python/packages/
+[project]
+name = "vfc-analyser"
+version = "0.1.0"
+description = "VFC Analyser: researcher console and headset relay for the Quest Pro visual field test"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115",   # in Pyodide, so it runs on Workers
+    "bcrypt",           # in Pyodide (5.0.0), needed once sign-in moves to the Worker
+]
+
+[dependency-groups]
+# pywrangler and the Workers type stubs: `uv run pywrangler dev|deploy`
+dev = [
+    "workers-py",
+    "workers-runtime-sdk",
+]
+# The laptop server (serve.py) and the tests. Not bundled into the Worker.
+local = [
+    "uvicorn[standard]>=0.30",
+    "pytest",
+    "httpx",
+]
+
+[tool.uv]
+default-groups = ["dev", "local"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]          # tests import relay/, storage.py and simulator/ from the project folder

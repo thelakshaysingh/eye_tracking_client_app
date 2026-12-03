@@ -1,0 +1,57 @@
+# Checks every push, and deploys the Worker with pywrangler only when someone presses "Run workflow"
+# (Actions tab -> Cloudflare -> Run workflow -> deploy: true). Nothing deploys on its own.
+# Repository secrets needed for a deploy: CLOUDFLARE_API_TOKEN (Workers Scripts: Edit, D1: Edit), CLOUDFLARE_ACCOUNT_ID.
+name: Cloudflare
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: "Deploy to Cloudflare after the checks pass"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: No participant data or secrets in git
+        run: |
+          bad=$(git ls-files | grep -E '^(data|data [0-9]+|\.venv|\.wrangler|dist)/|\.db$|\.sqlite3?$|upload_token|\.dev\.vars|(^|/)\.env' || true)
+          if [ -n "$bad" ]; then
+            echo "::error::These files must not be in git (participant data, secrets or local folders):"
+            echo "$bad"
+            exit 1
+          fi
+
+      - uses: astral-sh/setup-uv@v6
+      - name: Tests
+        run: uv run --group local pytest -q tests
+
+      - name: Website copy for the asset CDN
+        run: python3 tools/build_assets.py
+
+  deploy:
+    needs: check
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy
+    runs-on: ubuntu-latest
+    environment: cloudflare
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Deploy with pywrangler
+        run: uv run pywrangler deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
