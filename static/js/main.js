@@ -79,7 +79,13 @@ $("signinForm").addEventListener("submit", async (e) => {
     body: JSON.stringify({ username, password }) }).catch(() => null);
   $("signinBtn").removeAttribute("aria-busy");
   if (!res) return show("Can't reach the server. Is app.py running?");
-  if (!res.ok) { show("Wrong username or password."); $("pass").select(); return; }
+  if (!res.ok) {
+    // Show the server's reason (wrong password, or sign-in not set up on Cloudflare), not always "wrong password".
+    const detail = (await res.json().catch(() => ({}))).detail;
+    show(typeof detail === "string" ? detail : `Sign-in failed (error ${res.status}). Try again.`);
+    $("pass").select();
+    return;
+  }
   show("");
   $("pass").value = "";
   state.user = (await res.json()).user;

@@ -7,6 +7,9 @@ main = "src/entry.py"                     # only src/ is bundled; the laptop ser
 compatibility_date = "2026-12-01"
 compatibility_flags = ["python_workers"]
 workers_dev = true
+# Keep variables typed into the dashboard when GitHub deploys (otherwise each deploy deletes plain-text variables).
+# The sign-in values VFC_ADMIN_USER / VFC_ADMIN_PASSWORD / SESSION_SECRET should be type "Secret" anyway.
+keep_vars = true
 
 # The custom domain from the first deploy (Lakshay's zone). Uncomment once the zone is on this Cloudflare account.
 # routes = [
