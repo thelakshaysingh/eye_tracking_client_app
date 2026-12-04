@@ -11,6 +11,8 @@ DB_PATH = DATA_DIR / "vfc.db"
 REPORTS = DATA_DIR / "reports"
 REPORT_TYPES = {".pdf", ".png", ".jpg", ".jpeg"}
 MAX_REPORT_BYTES = 15 * 1024 * 1024
+# Sign-in for the laptop server: {"username": ..., "password": ...}. Gitignored; copy credentials.example.json.
+CREDENTIALS_FILE = Path(__file__).resolve().parent / "credentials.json"
 
 GENDERS = ["Female", "Male", "Other", "Prefer not to say"]
 ACUITY = ["6/5", "6/6", "6/9", "6/12", "6/18", "6/24", "6/36", "6/60", "Below 6/60"]
@@ -469,10 +471,27 @@ def delete_report(pid, name):
     return path is not None
 
 
+def apply_credentials_file():
+    """Make credentials.json's user and password valid (added, or password replaced) at every server start."""
+    if not CREDENTIALS_FILE.is_file():
+        return None
+    creds = json.loads(CREDENTIALS_FILE.read_text())
+    username, password = str(creds.get("username", "")).strip(), str(creds.get("password", ""))
+    if not username or not password:
+        raise SystemExit(f"{CREDENTIALS_FILE.name} needs a username and a password")
+    hashed = bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+    with get_connection() as conn:
+        if not conn.execute("UPDATE users SET password_hash = ? WHERE username = ?", (hashed, username)).rowcount:
+            conn.execute("INSERT INTO users (username, password_hash) VALUES (?, ?)", (username, hashed))
+        conn.commit()
+    return username
+
+
 def seed_if_empty():
     init_db()
+    from_file = apply_credentials_file()
     with get_connection() as conn:
-        if not conn.execute("SELECT id FROM users WHERE username = 'admin'").fetchone():
+        if not from_file and not conn.execute("SELECT id FROM users WHERE username = 'admin'").fetchone():
             create_user("admin", "admin")
         if not conn.execute("SELECT id FROM participants").fetchone():
             conn.execute("""

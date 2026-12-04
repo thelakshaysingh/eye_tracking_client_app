@@ -7,8 +7,10 @@ data */
 *.sqlite3
 # The upload token and Cloudflare secrets are secrets: never commit them.
 upload_token.txt
+credentials.json
 .dev.vars
 .dev.vars.*
+!.dev.vars.example
 .env
 .env.*
 # The simulator's saved pairing token
