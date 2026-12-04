@@ -1,26 +1,69 @@
-"""Copy the website into dist/ for Cloudflare's asset CDN (run by wrangler.toml [build] before dev/deploy).
+"""Prepare the Cloudflare deploy (run by wrangler.toml [build] before `pywrangler dev` / `pywrangler deploy`).
 
     python3 tools/build_assets.py
 
-dist/index.html       <- static/index.html   (served at /)
-dist/static/...       <- static/...          (the page links to /static/js/main.js etc.)
-Only website files are copied: never data/, never .DS_Store.
+1. The website, for Cloudflare's asset CDN:
+     dist/index.html  <- static/index.html   (served at /)
+     dist/static/...  <- static/...          (the page links to /static/js/main.js etc.)
+2. The server code, which the Worker (src/entry.py) runs inside a Durable Object:
+     src/app.py, src/storage.py, src/datafiles.py, src/relay/  <- the same files in the project folder
+   These copies are gitignored: always edit the originals.
+Only these files are copied: never data/, credentials.json, tests or .DS_Store.
 """
-import shutil
+import fnmatch
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SRC, OUT = ROOT / "static", ROOT / "dist"
-SKIP = shutil.ignore_patterns(".DS_Store", "*.zip", "*.map")
+STATIC, DIST, SRC = ROOT / "static", ROOT / "dist", ROOT / "src"
+SERVER_FILES = ["app.py", "storage.py", "datafiles.py"]
+SKIP = [".DS_Store", "*.zip", "*.map", "__pycache__", "*.pyc"]
+
+# Only files whose bytes differ are written, and nothing is deleted and recreated wholesale: `pywrangler dev` watches
+# src/, so rewriting identical copies there restarted the build again and again (a rebuild loop, 4 Dec 2026).
+
+
+def skipped(path: Path, base: Path) -> bool:
+    return any(fnmatch.fnmatch(part, pat) for part in path.relative_to(base).parts for pat in SKIP)
+
+
+def put(source: Path, target: Path) -> bool:
+    """Copy source to target only if the contents differ. True if written."""
+    data = source.read_bytes()
+    if target.is_file() and target.read_bytes() == data:
+        return False
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(data)
+    return True
+
+
+def sync_tree(source: Path, target: Path) -> tuple[int, int]:
+    """Make target hold the same files as source (minus SKIP). Returns (files, changed incl. deleted)."""
+    wanted = {p.relative_to(source): p for p in source.rglob("*") if p.is_file() and not skipped(p, source)}
+    changed = sum(put(src, target / rel) for rel, src in wanted.items())
+    if target.exists():
+        for old in sorted(target.rglob("*"), reverse=True):        # deepest first, so emptied folders can go
+            rel = old.relative_to(target)
+            if old.is_file() and rel not in wanted and not skipped(old, target):
+                old.unlink()
+                changed += 1
+            elif old.is_dir() and not skipped(old, target) and not any(old.iterdir()):
+                old.rmdir()
+    return len(wanted), changed
 
 
 def main():
-    if OUT.exists():
-        shutil.rmtree(OUT)
-    shutil.copytree(SRC, OUT / "static", ignore=SKIP)
-    shutil.copy2(SRC / "index.html", OUT / "index.html")
-    files = sum(1 for p in OUT.rglob("*") if p.is_file())
-    print(f"dist/: {files} website files")
+    website, changed = sync_tree(STATIC, DIST / "static")
+    changed += put(STATIC / "index.html", DIST / "index.html")
+    website += 1
+    for extra in DIST.iterdir():                                    # dist/ holds only index.html and static/
+        if extra.is_file() and extra.name != "index.html":
+            extra.unlink()
+            changed += 1
+
+    changed += sum(put(ROOT / name, SRC / name) for name in SERVER_FILES)
+    relay, relay_changed = sync_tree(ROOT / "relay", SRC / "relay")
+    server = len(SERVER_FILES) + relay
+    print(f"dist/: {website} website files; src/: {server} server files; {changed + relay_changed} changed")
 
 
 if __name__ == "__main__":

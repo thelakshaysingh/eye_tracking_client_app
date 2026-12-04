@@ -40,7 +40,7 @@ EYES = ("left", "right", "both")
 
 def new_test_id(pid: str) -> str:
     """Readable and unique: P004-20261130-151204-3fa9. Safe as a folder name and in upload URLs."""
-    return f"{pid}-{datetime.now():%Y%m%d-%H%M%S}-{secrets.token_hex(2)}"
+    return f"{pid}-{storage.local_now():%Y%m%d-%H%M%S}-{secrets.token_hex(2)}"
 
 
 def create_router(hub: HeadsetHub, require_user) -> APIRouter:

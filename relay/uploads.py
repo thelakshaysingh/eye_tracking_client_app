@@ -43,9 +43,10 @@ import zlib
 from contextlib import closing
 from datetime import datetime
 
-from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
 
+import datafiles
 import storage
 
 MAX_BODY_BYTES = 50 * 1024 * 1024        # what may arrive over the wire
@@ -482,7 +483,9 @@ def create_router(require_user) -> APIRouter:
         path = storage.DATA_DIR / row["path"] if row else None
         if not path or not path.is_file():
             raise HTTPException(404, "That trial hasn't been uploaded")
-        return FileResponse(path, media_type="text/csv", filename=path.name)
+        # bytes, not a file: on Cloudflare large files are kept in Durable Object storage (datafiles.py)
+        return Response(datafiles.read_bytes(path), media_type="text/csv",
+                        headers={"Content-Disposition": f'attachment; filename="{path.name}"'})
 
     @router.get("/api/tests/{test_id}/session")
     def session(test_id: str, request: Request):

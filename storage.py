@@ -1,18 +1,26 @@
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 import json
+import os
 from pathlib import Path
 import re
+import secrets
 import sqlite3
+import time
 import bcrypt
 
-DATA_DIR = Path(__file__).resolve().parent / "data"
+import datafiles
+
+# Where the database and files live. The laptop uses ./data; on Cloudflare (src/entry.py) it is an in-memory folder
+# that src/cloud_mirror.py keeps in the Durable Object's storage.
+DATA_DIR = Path(os.environ.get("VFC_DATA_DIR") or Path(__file__).resolve().parent / "data")
 DATA_DIR.mkdir(exist_ok=True)
 DB_PATH = DATA_DIR / "vfc.db"
 REPORTS = DATA_DIR / "reports"
 REPORT_TYPES = {".pdf", ".png", ".jpg", ".jpeg"}
 MAX_REPORT_BYTES = 15 * 1024 * 1024
 # Sign-in for the laptop server: {"username": ..., "password": ...}. Gitignored; copy credentials.example.json.
-CREDENTIALS_FILE = Path(__file__).resolve().parent / "credentials.json"
+CREDENTIALS_FILE = Path(os.environ.get("VFC_CREDENTIALS_FILE") or Path(__file__).resolve().parent / "credentials.json")
+LOGIN_HOURS = 12
 
 GENDERS = ["Female", "Male", "Other", "Prefer not to say"]
 ACUITY = ["6/5", "6/6", "6/9", "6/12", "6/18", "6/24", "6/36", "6/60", "Below 6/60"]
@@ -33,6 +41,14 @@ def init_db():
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 username TEXT UNIQUE NOT NULL,
                 password_hash TEXT NOT NULL
+            )
+        """)
+        # Sign-ins (cookie token -> user), kept in the database so they survive a restart (and Cloudflare, 4 Dec 2026).
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS logins (
+                token TEXT PRIMARY KEY,
+                username TEXT NOT NULL,
+                expires REAL NOT NULL
             )
         """)
         cursor.execute("""
@@ -125,8 +141,50 @@ def init_db():
         conn.commit()
 
 
+def local_now():
+    """The lab's local time. Cloudflare runs on UTC, so there VFC_UTC_OFFSET_MIN (330 = India) says the offset."""
+    offset = os.environ.get("VFC_UTC_OFFSET_MIN")
+    if offset:
+        return (datetime.now(timezone.utc) + timedelta(minutes=int(offset))).replace(tzinfo=None)
+    return datetime.now()
+
+
+def local_from_timestamp(ts):
+    offset = os.environ.get("VFC_UTC_OFFSET_MIN")
+    if offset:
+        return (datetime.fromtimestamp(ts, timezone.utc) + timedelta(minutes=int(offset))).replace(tzinfo=None)
+    return datetime.fromtimestamp(ts)
+
+
 def now():
-    return datetime.now().isoformat(timespec="seconds")
+    return local_now().isoformat(timespec="seconds")
+
+
+# ---------------- sign-ins ----------------
+def start_login(username):
+    token = secrets.token_urlsafe(32)
+    with get_connection() as conn:
+        conn.execute("DELETE FROM logins WHERE expires < ?", (time.time(),))
+        conn.execute("INSERT INTO logins (token, username, expires) VALUES (?, ?, ?)",
+                     (token, username, time.time() + LOGIN_HOURS * 3600))
+        conn.commit()
+    return token
+
+
+def login_user(token):
+    """The username signed in with this cookie token, or None."""
+    if not token:
+        return None
+    with get_connection() as conn:
+        row = conn.execute("SELECT username FROM logins WHERE token = ? AND expires > ?", (token, time.time())).fetchone()
+    return row["username"] if row else None
+
+
+def end_login(token):
+    if token:
+        with get_connection() as conn:
+            conn.execute("DELETE FROM logins WHERE token = ?", (token,))
+            conn.commit()
 
 
 def create_user(username, password):
@@ -426,8 +484,8 @@ def reports_of(pid):
     return [
         {
             "name": f.name,
-            "bytes": f.stat().st_size,
-            "added": datetime.fromtimestamp(f.stat().st_mtime).isoformat(timespec="seconds"),
+            "bytes": datafiles.size(f),
+            "added": local_from_timestamp(f.stat().st_mtime).isoformat(timespec="seconds"),
         }
         for f in sorted(files, key=lambda f: f.stat().st_mtime)
     ]
@@ -479,6 +537,8 @@ def apply_credentials_file():
     username, password = str(creds.get("username", "")).strip(), str(creds.get("password", ""))
     if not username or not password:
         raise SystemExit(f"{CREDENTIALS_FILE.name} needs a username and a password")
+    if verify_user(username, password):          # already right: skip the slow re-hash (it counts on Cloudflare)
+        return username
     hashed = bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
     with get_connection() as conn:
         if not conn.execute("UPDATE users SET password_hash = ? WHERE username = ?", (hashed, username)).rowcount:
@@ -496,6 +556,6 @@ def seed_if_empty():
         if not conn.execute("SELECT id FROM participants").fetchone():
             conn.execute("""
                 INSERT INTO participants VALUES 
-                ('P001', 'Ananya Rao', 'Female', 34, '6/9', '6/6', 'Control subject', datetime('now'), '')
-            """)
+                ('P001', 'Ananya Rao', 'Female', 34, '6/9', '6/6', 'Control subject', ?, '')
+            """, (now(),))                       # lab time, like every other date (was SQLite's UTC datetime('now'))
             conn.commit()

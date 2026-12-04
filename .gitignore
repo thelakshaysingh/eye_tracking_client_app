@@ -28,6 +28,11 @@ __pycache__/
 # Cloudflare: wrangler's local cache (holds the account id) and the website copy that tools/build_assets.py makes
 .wrangler/
 dist/
+# Copies of the server code that tools/build_assets.py puts into src/ (edit the originals in the project folder)
+src/app.py
+src/storage.py
+src/datafiles.py
+src/relay/
 
 # Local clutter
 .DS_Store

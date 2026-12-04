@@ -3,12 +3,12 @@
 #     uv run pywrangler deploy    (needs the person's go-ahead; see handoff/DEPLOY_CLOUDFLARE.md)
 # Docs: https://developers.cloudflare.com/workers/languages/python/
 name = "vfc-analyser"
-main = "src/entry.py"                     # only src/ is bundled; the laptop server (app.py, relay/, storage.py) is not
+main = "src/entry.py"                     # only src/ is bundled; tools/build_assets.py copies the server code into it
 compatibility_date = "2026-12-01"
 compatibility_flags = ["python_workers"]
 workers_dev = true
 # Keep variables typed into the dashboard when GitHub deploys (otherwise each deploy deletes plain-text variables).
-# The sign-in values VFC_ADMIN_USER / VFC_ADMIN_PASSWORD / SESSION_SECRET should be type "Secret" anyway.
+# The sign-in values VFC_ADMIN_USER / VFC_ADMIN_PASSWORD (and UPLOAD_TOKEN) should be type "Secret" anyway.
 keep_vars = true
 
 # The custom domain from the first deploy (Lakshay's zone). Uncomment once the zone is on this Cloudflare account.
@@ -18,6 +18,7 @@ keep_vars = true
 
 # The website (index.html, /static/...) is served by Cloudflare's asset CDN, not by Python.
 # tools/build_assets.py copies static/ into dist/ so the existing /static/... links keep working.
+# It also copies the server code (app.py, storage.py, datafiles.py, relay/) into src/ for the Worker.
 [build]
 command = "python3 tools/build_assets.py"
 
@@ -27,21 +28,21 @@ binding = "ASSETS"
 not_found_handling = "none"
 run_worker_first = ["/api/*", "/ws"]
 
-# D1 database from the first deploy (schema.sql). Not used by src/entry.py yet; kept for the storage port.
+# D1 database: gets a copy of participants, tests, attempts, sittings, events and trials after every change
+# (src/d1_copy.py). The server itself works on its own database in the Durable Object below.
 [[d1_databases]]
 binding = "DB"
 database_name = "vfc-db"
 database_id = "003fede5-fde4-448a-8bf6-e44ab6d1582f"
 
-# Planned, not created yet (each needs the person's go-ahead):
-# [[r2_buckets]]                          # trial CSVs and report PDFs (replaces data/uploads and data/reports)
-# binding = "FILES"
-# bucket_name = "vfc-files"
-#
-# [[durable_objects.bindings]]            # the headset hub: holds the /ws WebSockets (replaces relay/hub.py in memory)
-# name = "HUB"
-# class_name = "HeadsetHub"
-#
-# [[migrations]]
-# tag = "v1"
-# new_sqlite_classes = ["HeadsetHub"]
+[vars]
+VFC_UTC_OFFSET_MIN = "330"                # India time for dates and test IDs (Cloudflare runs on UTC)
+
+# The whole server runs in one Durable Object (src/entry.py VfcServer); its SQLite storage holds the data folder.
+[[durable_objects.bindings]]
+name = "VFC"
+class_name = "VfcServer"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["VfcServer"]

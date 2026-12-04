@@ -1,12 +1,12 @@
-from datetime import datetime
+import mimetypes
 from pathlib import Path
-import secrets
 from urllib.parse import quote
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+import datafiles
 import storage
 from relay.control import create_router as create_control_router
 from relay.hub import HeadsetHub
@@ -17,10 +17,8 @@ app = FastAPI()
 storage.seed_if_empty()
 storage.close_open_segments()   # nothing runs before the server does: sittings left open were interrupted
 
-sessions = {}  # session token -> username
-
 def require_user(request: Request):
-    user = sessions.get(request.cookies.get("session"))
+    user = storage.login_user(request.cookies.get("session"))   # sign-ins are in the database (logins table)
     if not user:
         raise HTTPException(401, "Sign in first")
     return user
@@ -40,15 +38,14 @@ def login(body: dict, response: Response):
     if not storage.verify_user(username, password):
         raise HTTPException(401, "Wrong username or password")
 
-    token = secrets.token_urlsafe(32)
-    sessions[token] = username
+    token = storage.start_login(username)
     response.set_cookie("session", token, httponly=True, samesite="lax", max_age=12 * 3600)
     return {"user": username}
 
 
 @app.post("/api/logout")
 def logout(request: Request, response: Response):
-    sessions.pop(request.cookies.get("session"), None)
+    storage.end_login(request.cookies.get("session"))
     response.delete_cookie("session")
     return {"ok": True}
 
@@ -62,7 +59,7 @@ def me(request: Request):
 def list_participants(request: Request):
     require_user(request)
     tests = storage.all_tests()
-    today = datetime.now().date().isoformat()
+    today = storage.local_now().date().isoformat()
     people = []
     for p in storage.all_participants():
         mine = [t for t in tests if t["participant_id"] == p["id"]]
@@ -148,7 +145,9 @@ def download_report(pid: str, name: str, request: Request):
     path = storage.report_path(pid, name)
     if not path:
         raise HTTPException(404, "That report doesn't exist")
-    return FileResponse(path, headers={"Content-Disposition": f"inline; filename*=UTF-8''{quote(path.name)}"})
+    kind = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+    return Response(datafiles.read_bytes(path), media_type=kind,      # bytes, not a file: works on Cloudflare too
+                    headers={"Content-Disposition": f"inline; filename*=UTF-8''{quote(path.name)}"})
 
 
 @app.delete("/api/participants/{pid}/reports/{name}")
@@ -168,5 +167,6 @@ app.include_router(create_control_router(hub, require_user))
 app.include_router(create_router(require_user))
 
 
-# Static assets
-app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
+# Static assets (on Cloudflare the asset CDN serves them and this folder isn't bundled)
+if (HERE / "static").is_dir():
+    app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
