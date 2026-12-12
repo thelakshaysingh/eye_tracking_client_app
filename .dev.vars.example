@@ -1,4 +1,0 @@
-VFC_ADMIN_USER=admin
-VFC_ADMIN_PASSWORD=change-me
-# optional: the shared upload token the Quest app sends (RemoteConfig.json uploadToken)
-UPLOAD_TOKEN=

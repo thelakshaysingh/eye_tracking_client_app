@@ -164,5 +164,6 @@ az postgres flexible-server firewall-rule create -g vfc-rg -n vfc-db-test -r vfc
   rather than create `admin/admin`.
 - `requirements-azure.txt`, `deploy/azure/` (setup.sh, vfc.service, Caddyfile, vfc.env.example),
   `tools/copy_to_postgres.py`.
-- Tests: all pass on SQLite; with `DATABASE_URL` pointing at a throwaway database (and the admin variables set to
-  admin/admin) the suite runs on PostgreSQL too, apart from the two Cloudflare-only files.
+- Tests: 43 pass on SQLite, and the same 43 on PostgreSQL with `DATABASE_URL` pointing at a throwaway database (and
+  `VFC_ADMIN_USERNAME` / `VFC_ADMIN_PASSWORD` set to admin / admin).
+- This branch has no Cloudflare files (src/, wrangler.toml, D1 schema, its workflow and tests); they stay on `main`.

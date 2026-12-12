@@ -11,8 +11,7 @@ import bcrypt
 import datafiles
 import db
 
-# Where the database and files live. The laptop uses ./data; on Cloudflare (src/entry.py) it is an in-memory folder
-# that src/cloud_mirror.py keeps in the Durable Object's storage.
+# Where the files (and, without DATABASE_URL, the SQLite database) live: ./data on the laptop, /var/lib/vfc on Azure.
 DATA_DIR = Path(os.environ.get("VFC_DATA_DIR") or Path(__file__).resolve().parent / "data")
 DATA_DIR.mkdir(exist_ok=True)
 DB_PATH = DATA_DIR / "vfc.db"
