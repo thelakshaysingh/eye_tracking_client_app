@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Run once on a fresh Ubuntu 24.04 Azure VM, from the copied project folder:
-#     sudo bash deploy/azure/setup.sh vfc-lab.centralindia.cloudapp.azure.com
+#     sudo bash deploy/azure/setup.sh vfc.indiasouthcentral.cloudapp.azure.com [more addresses, e.g. vfc.example.com]
 # Safe to run again after copying new code (it reinstalls packages and restarts the server).
 set -euo pipefail
-DOMAIN="${1:?Give the address of the VM, e.g. vfc-lab.centralindia.cloudapp.azure.com}"
+: "${1:?Give the address of the VM, e.g. vfc.indiasouthcentral.cloudapp.azure.com}"
+DOMAINS="$(printf '%s, ' "$@")"; DOMAINS="${DOMAINS%, }"     # every address gets its own HTTPS certificate
+DOMAIN="$1"
 SRC="$(cd "$(dirname "$0")/../.." && pwd)"
 
 echo "== packages"
@@ -45,7 +47,7 @@ fi
 
 echo "== server and HTTPS"
 cp /opt/vfc/deploy/azure/vfc.service /etc/systemd/system/vfc.service
-sed "s/VFC_DOMAIN/$DOMAIN/" /opt/vfc/deploy/azure/Caddyfile > /etc/caddy/Caddyfile
+sed "s/VFC_DOMAIN/$DOMAINS/" /opt/vfc/deploy/azure/Caddyfile > /etc/caddy/Caddyfile
 systemctl daemon-reload
 systemctl enable --now vfc && systemctl restart vfc
 systemctl enable --now caddy && systemctl reload caddy || systemctl restart caddy

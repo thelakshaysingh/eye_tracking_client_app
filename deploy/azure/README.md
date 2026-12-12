@@ -10,6 +10,34 @@ Quest Pro ──wss/https──► Caddy (HTTPS, port 443) ──► uvicorn app
                                                               └── trial CSVs, session.json, reports: /var/lib/vfc on the VM disk
 ```
 
+## Where things stand and next steps (13 Dec 2026)
+
+Done:
+- The code is on GitHub, branch `azure-deploy` (PostgreSQL support, VM setup files, no Cloudflare files).
+- The subscription only allows these regions: koreacentral, **indiasouthcentral** (used here), polandcentral,
+  malaysiawest, indonesiacentral. Any other region fails with "policy violation".
+
+Next, in order:
+1. **Database:** create `vfc-db-test` again in **India South Central** (step 2). The first try failed because it
+   was in Southeast Asia. If Standard_B1ms is not offered there, use Malaysia West or Korea Central for the database
+   and the VM. Then add the database `vfc`.
+2. **VM:** create `vfc-vm` (B1s, Ubuntu 24.04, 64 GiB Premium SSD, static IP) in the same region and set the DNS
+   name label `vfc` (step 3; done: vfc.indiasouthcentral.cloudapp.azure.com).
+3. **Firewall:** allow the VM's public IP on the database (step 4).
+4. **Server:** SSH in, `git clone -b azure-deploy …`, run `setup.sh`, fill in `/etc/vfc.env`, run `setup.sh` again,
+   check `/api/health` and sign in (step 5).
+5. **Data (optional):** copy the made-up laptop data (step 6).
+6. **Quest:** put the Azure address and upload token in RemoteConfig.json, build and install the APK, pair (step 7).
+   Until then the Quest keeps using the Cloudflare server.
+7. **Costs:** a day later, check Cost analysis. Only the public IP (~US$3.6/month) should show a charge.
+
+### Own domain (done 13 Dec 2026)
+`https://vfc.ayushvishwakarma.live` (name.com, A record `vfc` → 172.198.63.213) works too, with its own HTTPS
+certificate. When you rerun setup.sh, give both addresses so neither is dropped:
+```bash
+cd ~/vfc && git pull && sudo bash deploy/azure/setup.sh vfc.indiasouthcentral.cloudapp.azure.com vfc.ayushvishwakarma.live
+```
+
 ## What it costs
 
 | Piece | Choice | Cost |
@@ -55,8 +83,8 @@ do not add a load balancer, Bastion, NAT gateway or App Service plan. Set a budg
 - Inbound ports: **SSH (22), HTTP (80), HTTPS (443)**.
 - Disks: OS disk type **Premium SSD**, size **64 GiB**. Delete with VM: on.
 - Networking: new public IP, **SKU Standard, assignment Static**. Leave the rest.
-- **Review + create**. Then open the VM's **Public IP address → Configuration → DNS name label: e.g. `vfc-lab`** →
-  Save. Your address is now `vfc-lab.indiasouthcentral.cloudapp.azure.com`.
+- **Review + create**. Then open the VM's **Public IP address → Configuration → DNS name label: `vfc`** →
+  Save. Your address is now `vfc.indiasouthcentral.cloudapp.azure.com`.
 
   *Optional, from the GitHub Student Pack:* a free one-year domain (Namecheap or Name.com). If you take one, add an
   **A record** pointing at the VM's public IP and use that name instead in steps 5 and 7.
@@ -71,14 +99,14 @@ Azure page → **Connect** → SSH shows this command; use the .pem key you down
 chmod 600 ~/Downloads/vfc-vm-key.pem
 ```
 ```bash
-ssh -i ~/Downloads/vfc-vm-key.pem azureuser@vfc-lab.indiasouthcentral.cloudapp.azure.com
+ssh -i ~/Downloads/vfc-vm-key.pem azureuser@vfc.indiasouthcentral.cloudapp.azure.com
 ```
 Then on the VM:
 ```bash
 git clone -b azure-deploy https://github.com/thelakshaysingh/eye_tracking_client_app.git vfc
 ```
 ```bash
-cd ~/vfc && sudo bash deploy/azure/setup.sh vfc-lab.indiasouthcentral.cloudapp.azure.com
+cd ~/vfc && sudo bash deploy/azure/setup.sh vfc.indiasouthcentral.cloudapp.azure.com
 ```
 The first run installs everything and stops, asking you to fill in `/etc/vfc.env`:
 ```bash
@@ -90,14 +118,14 @@ sudo nano /etc/vfc.env
 
 Save (Ctrl+O, Enter, Ctrl+X) and run the same `setup.sh` line again. It ends with the address. Check:
 ```bash
-curl -s https://vfc-lab.indiasouthcentral.cloudapp.azure.com/api/health
+curl -s https://vfc.indiasouthcentral.cloudapp.azure.com/api/health
 ```
 should print `{"ok":true}`. Open the address in a browser and sign in.
 
 ### 6. (Optional) bring over the made-up data from the laptop
 Copy the laptop's files and run the copy tool on the VM (it reads a copy of `vfc.db`, writes to PostgreSQL):
 ```bash
-rsync -av -e "ssh -i ~/Downloads/vfc-vm-key.pem" data/vfc.db data/uploads data/reports azureuser@vfc-lab.indiasouthcentral.cloudapp.azure.com:~/vfc-data/
+rsync -av -e "ssh -i ~/Downloads/vfc-vm-key.pem" data/vfc.db data/uploads data/reports azureuser@vfc.indiasouthcentral.cloudapp.azure.com:~/vfc-data/
 ```
 On the VM:
 ```bash
@@ -112,7 +140,7 @@ Rows SQLite kept without a matching participant (e.g. `T-seed` for P004) are lis
 In Unity, `~/Login_Screen/Assets/Resources/RemoteConfig.json`:
 ```json
 { "enabled": true,
-  "serverUrls": ["https://vfc-lab.indiasouthcentral.cloudapp.azure.com"],
+  "serverUrls": ["https://vfc.indiasouthcentral.cloudapp.azure.com"],
   "uploadToken": "<the same VFC_UPLOAD_TOKEN>",
   "timeoutSeconds": 30 }
 ```
@@ -145,7 +173,7 @@ az postgres flexible-server create -g vfc-rg -n vfc-db-test -l indiasouthcentral
 az postgres flexible-server db create -g vfc-rg -s vfc-db-test -d vfc
 ```
 ```bash
-az vm create -g vfc-rg -n vfc-vm --image Ubuntu2404 --size Standard_B1s --admin-username azureuser --generate-ssh-keys --public-ip-sku Standard --public-ip-address-allocation static --public-ip-address-dns-name vfc-lab --os-disk-size-gb 64 --storage-sku Premium_LRS
+az vm create -g vfc-rg -n vfc-vm --image Ubuntu2404 --size Standard_B1s --admin-username azureuser --generate-ssh-keys --public-ip-sku Standard --public-ip-address-allocation static --public-ip-address-dns-name vfc --os-disk-size-gb 64 --storage-sku Premium_LRS
 ```
 ```bash
 az vm open-port -g vfc-rg -n vfc-vm --port 80,443 --priority 900
