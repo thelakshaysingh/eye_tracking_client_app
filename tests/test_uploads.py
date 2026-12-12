@@ -3,7 +3,7 @@
 """
 import gzip
 import importlib
-import sqlite3
+from contextlib import closing
 import sys
 from pathlib import Path
 
@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import storage  # noqa: E402
 from relay import uploads  # noqa: E402
 from relay.sample_trial import make_csv  # noqa: E402
 
@@ -42,8 +43,7 @@ def post(c, csv_text, test_id="test01-lefteye-20261129-120000", trial=1, attempt
 
 
 def rows(c):
-    with sqlite3.connect(c.tmp / "vfc.db") as db:
-        db.row_factory = sqlite3.Row
+    with closing(storage.get_connection()) as db:        # SQLite file or PostgreSQL (DATABASE_URL), as the server
         return [dict(r) for r in db.execute("SELECT * FROM trials")]
 
 

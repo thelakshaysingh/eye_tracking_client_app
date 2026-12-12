@@ -1,0 +1,18 @@
+# systemd unit for the VFC server on the Azure VM. setup.sh copies it to /etc/systemd/system/vfc.service.
+# One process only: live sessions and the headset links are kept in memory.
+[Unit]
+Description=VFC Analyser server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=vfc
+Group=vfc
+WorkingDirectory=/opt/vfc
+EnvironmentFile=/etc/vfc.env
+ExecStart=/opt/vfc/.venv/bin/uvicorn app:app --host 127.0.0.1 --port 3000 --proxy-headers --forwarded-allow-ips 127.0.0.1
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

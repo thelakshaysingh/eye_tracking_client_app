@@ -9,6 +9,7 @@ import time
 import bcrypt
 
 import datafiles
+import db
 
 # Where the database and files live. The laptop uses ./data; on Cloudflare (src/entry.py) it is an in-memory folder
 # that src/cloud_mirror.py keeps in the Durable Object's storage.
@@ -28,9 +29,8 @@ ID_PATTERN = re.compile(r"P\d{3,6}")
 
 
 def get_connection():
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    return conn
+    """SQLite (data/vfc.db) on the laptop; PostgreSQL when DATABASE_URL is set (Azure). See db.py."""
+    return db.connect(DB_PATH)
 
 
 def init_db():
@@ -194,7 +194,7 @@ def create_user(username, password):
             conn.execute("INSERT INTO users (username, password_hash) VALUES (?, ?)", (username, hashed))
             conn.commit()
             return True
-        except sqlite3.IntegrityError:
+        except db.IntegrityError:
             return False
 
 
@@ -399,7 +399,7 @@ def open_segment(test_id, device_id, headset_name, app_version, by, reason, requ
                 VALUES (?, ?, 'fill', ?, ?, ?, ?, ?, ?, ?)
             """, (test_id, segment, device_id, headset_name, app_version, now(), by, reason, json.dumps(requested)))
             conn.commit()
-    except sqlite3.IntegrityError:
+    except db.IntegrityError:
         return None
     log_event(test_id, "reopened to fill in", {"headset": headset_name, "appVersion": app_version, "reason": reason,
                                                "trials": requested}, segment=segment, by=by)
@@ -447,7 +447,7 @@ def last_attempts(test_id):
         rows = list(conn.execute("SELECT trial, MAX(attempt) FROM attempts WHERE test_id = ? GROUP BY trial", (test_id,)))
         try:
             rows += list(conn.execute("SELECT trial, MAX(attempt) FROM trials WHERE test_id = ? GROUP BY trial", (test_id,)))
-        except sqlite3.OperationalError:          # no trials table yet
+        except db.MissingTable:                    # no trials table yet
             pass
     out = {}
     for trial, attempt in rows:
@@ -531,12 +531,19 @@ def delete_report(pid, name):
 
 def apply_credentials_file():
     """Make credentials.json's user and password valid (added, or password replaced) at every server start."""
-    if not CREDENTIALS_FILE.is_file():
+    # On a cloud server (Azure, 12 Dec 2026) the sign-in comes from the environment, not from a file.
+    env_user, env_password = os.environ.get("VFC_ADMIN_USERNAME", "").strip(), os.environ.get("VFC_ADMIN_PASSWORD", "")
+    if env_user or env_password:
+        if not env_user or not env_password:
+            raise SystemExit("Set both VFC_ADMIN_USERNAME and VFC_ADMIN_PASSWORD")
+        username, password = env_user, env_password
+    elif CREDENTIALS_FILE.is_file():
+        creds = json.loads(CREDENTIALS_FILE.read_text())
+        username, password = str(creds.get("username", "")).strip(), str(creds.get("password", ""))
+        if not username or not password:
+            raise SystemExit(f"{CREDENTIALS_FILE.name} needs a username and a password")
+    else:
         return None
-    creds = json.loads(CREDENTIALS_FILE.read_text())
-    username, password = str(creds.get("username", "")).strip(), str(creds.get("password", ""))
-    if not username or not password:
-        raise SystemExit(f"{CREDENTIALS_FILE.name} needs a username and a password")
     if verify_user(username, password):          # already right: skip the slow re-hash (it counts on Cloudflare)
         return username
     hashed = bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
@@ -552,6 +559,8 @@ def seed_if_empty():
     from_file = apply_credentials_file()
     with get_connection() as conn:
         if not from_file and not conn.execute("SELECT id FROM users WHERE username = 'admin'").fetchone():
+            if db.using_postgres():   # a public server must never start with admin/admin
+                raise SystemExit("No sign-in set: put VFC_ADMIN_USERNAME and VFC_ADMIN_PASSWORD in the environment")
             create_user("admin", "admin")
         if not conn.execute("SELECT id FROM participants").fetchone():
             conn.execute("""

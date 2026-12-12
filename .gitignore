@@ -40,3 +40,6 @@ static-*.zip
 
 # Local handoff notes
 handoff/
+
+# graphify knowledge graph (rebuild with: graphify update .)
+graphify-out/
