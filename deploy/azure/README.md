@@ -38,6 +38,13 @@ certificate. When you rerun setup.sh, give both addresses so neither is dropped:
 cd ~/vfc && git pull && sudo bash deploy/azure/setup.sh vfc.indiasouthcentral.cloudapp.azure.com vfc.ayushvishwakarma.live
 ```
 
+### Login user (13 Dec 2026)
+Log in as **andrew** (same key, passwordless sudo; the code checkout is `/home/andrew/vfc`):
+```bash
+ssh -i ~/Downloads/vfc-vm-key.pem andrew@vfc.ayushvishwakarma.live
+```
+`azureuser` is the account Azure made when the VM was created (step 3); lock it once andrew works everywhere.
+
 ## What it costs
 
 | Piece | Choice | Cost |
@@ -99,7 +106,7 @@ Azure page → **Connect** → SSH shows this command; use the .pem key you down
 chmod 600 ~/Downloads/vfc-vm-key.pem
 ```
 ```bash
-ssh -i ~/Downloads/vfc-vm-key.pem azureuser@vfc.indiasouthcentral.cloudapp.azure.com
+ssh -i ~/Downloads/vfc-vm-key.pem andrew@vfc.ayushvishwakarma.live
 ```
 Then on the VM:
 ```bash
@@ -125,14 +132,14 @@ should print `{"ok":true}`. Open the address in a browser and sign in.
 ### 6. (Optional) bring over the made-up data from the laptop
 Copy the laptop's files and run the copy tool on the VM (it reads a copy of `vfc.db`, writes to PostgreSQL):
 ```bash
-rsync -av -e "ssh -i ~/Downloads/vfc-vm-key.pem" data/vfc.db data/uploads data/reports azureuser@vfc.indiasouthcentral.cloudapp.azure.com:~/vfc-data/
+rsync -av -e "ssh -i ~/Downloads/vfc-vm-key.pem" data/vfc.db data/uploads data/reports andrew@vfc.ayushvishwakarma.live:~/vfc-data/
 ```
 On the VM:
 ```bash
 sudo rsync -a ~/vfc-data/uploads ~/vfc-data/reports /var/lib/vfc/ && sudo chown -R vfc:vfc /var/lib/vfc
 ```
 ```bash
-sudo bash -c 'set -a; . /etc/vfc.env; cd /opt/vfc && .venv/bin/python tools/copy_to_postgres.py ~azureuser/vfc-data/vfc.db' && sudo systemctl restart vfc
+sudo bash -c 'set -a; . /etc/vfc.env; cd /opt/vfc && .venv/bin/python tools/copy_to_postgres.py ~andrew/vfc-data/vfc.db' && sudo systemctl restart vfc
 ```
 Rows SQLite kept without a matching participant (e.g. `T-seed` for P004) are listed as refused; that is expected.
 
@@ -155,7 +162,7 @@ Pair it from the website as before.
 - **Logs:** `journalctl -u vfc -f` (server), `journalctl -u caddy -f` (HTTPS).
 - **Change the sign-in:** edit `/etc/vfc.env`, then `sudo systemctl restart vfc`.
 - **Backups:** the database is backed up by Azure (7 days). The CSVs are only on the VM disk: copy them back now
-  and then with `rsync -av -e "ssh -i …" azureuser@…:/var/lib/vfc/uploads/ data/uploads/`.
+  and then with `rsync -av -e "ssh -i …" andrew@…:/var/lib/vfc/uploads/ data/uploads/`.
 - **Pausing:** stopping (deallocating) the VM keeps the static IP billed. Stopping the database pauses compute
   only and Azure restarts it after 7 days. With the free hours there is no reason to stop either.
 - **Laptop still works:** without `DATABASE_URL` the server uses `data/vfc.db` as before (`serve.py`).
@@ -181,7 +188,7 @@ az vm open-port -g vfc-rg -n vfc-vm --port 80,443 --priority 900
 ```bash
 az postgres flexible-server firewall-rule create -g vfc-rg -n vfc-db-test -r vfc-vm --start-ip-address VM-IP --end-ip-address VM-IP
 ```
-(`az vm create` prints the VM's `publicIpAddress`; with `--generate-ssh-keys` use `ssh azureuser@…` without `-i`.)
+(`az vm create` prints the VM's `publicIpAddress`; with `--generate-ssh-keys` use `ssh andrew@…` without `-i`.)
 
 ## How the code supports this
 
