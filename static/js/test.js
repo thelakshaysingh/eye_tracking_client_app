@@ -1,7 +1,7 @@
 // Run a test for one participant: choose a headset and an eye, start, then watch the trials.
 // While a test runs the page asks the server for news every second.
 //
-// 2 Dec 2026: a test is 12 tests per eye (1-6 smooth pursuit, 7-12 saccadic), from the server's `plan`.
+// 2 Dec 2026: a test is 12 tests per eye (smooth pursuit 1-6, then saccadic 1-6), from the server's `plan`.
 // After the main run the headset waits in "review": tick tests in the grid (skipped ones start ticked) and
 // Repeat selected runs them again in the same session, each as a new attempt.
 //
@@ -15,6 +15,7 @@
 // A new test (#/p/<ID>/test) moves to its session address as soon as the server gives it a testId.
 
 import { $, TRIALS_PER_EYE, acuityText, api, esc, eyeWord, fillAvatar, fmtWhen, headsetWords, perEye, setTop, startPolling, testWords, toast, trialsFor } from "./core.js";
+import { hideTraces, showTraces } from "./traces.js";
 
 // About how long one trial takes on the headset (1 s hold, 20 s path, 1 s hold, fades).
 const SECONDS_PER_TRIAL = 25;
@@ -37,6 +38,7 @@ export async function show(pid, id = null) {
   person = null;
   fill = null;
   sessionId = id;
+  hideTraces();
   const [pd, hd, rec] = await Promise.all([api("GET", `/api/participants/${pid}`), api("GET", "/api/headsets"),
     id ? api("GET", `/api/tests/${encodeURIComponent(id)}/session`) : null]);
   if (!pd || !hd) { location.replace("#/participants"); return; }
@@ -190,7 +192,7 @@ function render() {
     else if (h.status !== "login" && h.participant !== person.id) {
       finding = `${h.name} is busy with ${h.participant}. Choose another headset, or end that session first.`;
       note = `Open ${h.participant}'s test to end it.`;
-    } else finding = `Choose the eye, then start. ${eyeWord(eye)}${eye === "both" ? " (left eye first, a rest, then the right eye)" : ""}: ${total} tests, about ${howLong(total)} with a real headset. Tests 1-6 are smooth pursuit, 7-12 saccadic.`;
+    } else finding = `Choose the eye, then start. ${eyeWord(eye)}${eye === "both" ? " (left eye first, a rest, then the right eye)" : ""}: ${total} tests, about ${howLong(total)} with a real headset. 6 smooth pursuit (sm), then 6 saccadic (sa) per eye.`;
   } else if (status === "running") {
     finding = retaking ? `Repeating: ${where}.` : `${where} · ${results.length} of ${total} done${skipped ? `, ${skipped} skipped` : ""}.`;
     note = "Pause keeps the place. Repeat test restarts this test as a new attempt.";
@@ -219,6 +221,7 @@ function render() {
     ["Battery", battery],
   ];
   $("facts").innerHTML = facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("");
+  showTraces(sessionId || active?.testId, active?.attempts);       // the gaze graphs under the grid
   $("track").innerHTML = trackHTML(eye, plan, active, status, look, !busy && (status === "review" || filling));
   const ok = results.filter((r) => r === "ok").length;
   $("tSummary").textContent = filling ? `${fill.record.completeness.recorded} of ${fill.record.completeness.of} recorded · ${selected.size} ticked`
@@ -233,13 +236,14 @@ function render() {
 function trackHTML(eye, plan, active, status, look, pick) {
   const eyes = eye === "both" ? ["left", "right"] : [eye];
   const per = plan.length ? Math.max(TRIALS_PER_EYE, ...plan.map((i) => i.test)) : perEye(eye, active?.total || trialsFor(eye));
-  const head = per === 12 ? `<div class="track-row track-head"><span></span><div class="groups"><span>Smooth pursuit (1–6)</span><span>Saccadic (7–12)</span></div></div>` : "";
+  const head = per === 12 ? `<div class="track-row track-head"><span></span><div class="groups"><span>Smooth pursuit (sm 1–6)</span><span>Saccadic (sa 1–6)</span></div></div>` : "";
   return head + eyes.map((e, row) => {
-    const cells = [];
+    const cells = [], short = (k) => (per === 12 && k > 6 ? k - 6 : k);      // 7-12 are saccadic 1-6
+    const name = (k) => (per === 12 ? `${e} eye ${k > 6 ? "saccadic" : "smooth"} ${short(k)}` : `${e} eye test ${k}`);
     for (let k = 1; k <= per; k++) {
       const it = plan.length ? plan.find((i) => i.eye === e && i.test === k) : null;
       if (plan.length && !it) {
-        cells.push(`<div class="cell none" role="listitem" aria-label="${e} eye test ${k}: not in this session"><span>${k}</span></div>`);
+        cells.push(`<div class="cell none" role="listitem" aria-label="${name(k)}: not in this session"><span>${short(k)}</span></div>`);
         continue;
       }
       const n = it ? it.trial : row * per + k, r = look.outcome(n);
@@ -250,8 +254,8 @@ function trackHTML(eye, plan, active, status, look, pick) {
       else if (r === "skipped") { cls += " skip"; what = "skipped"; }
       if (active && active.trial === n && ["running", "paused"].includes(status)) { cls += " now" + (status === "paused" ? " paused" : ""); what = "now"; }
       if (selected.has(n)) cls += " sel";
-      const label = `${e} eye test ${k}: ${what}${tries > 1 ? `, ${tries} attempts` : ""}`;
-      const text = `<span>${k}${tries > 1 ? `<sup>×${tries}</sup>` : ""}</span>`;
+      const label = `${name(k)}: ${what}${tries > 1 ? `, ${tries} attempts` : ""}`;
+      const text = `<span>${short(k)}${tries > 1 ? `<sup>×${tries}</sup>` : ""}</span>`;
       cells.push(pick
         ? `<button type="button" class="${cls}" data-trial="${n}" aria-pressed="${selected.has(n)}" aria-label="${label}. Repeat this test">${text}</button>`
         : `<div class="${cls}" role="listitem" aria-label="${label}">${text}</div>`);

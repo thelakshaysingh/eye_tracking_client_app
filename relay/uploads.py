@@ -5,6 +5,7 @@
     GET  /api/health                                    anyone can check the server is up (no data)
     GET  /api/tests/{testId}/trials                     the website lists a test's trials   (signed in)
     GET  /api/tests/{testId}/trials/{n}/file            the website downloads one trial     (signed in)
+    GET  /api/tests/{testId}/trials/{n}/trace           the gaze of one trial in degrees, for the graphs  (signed in)
     GET  /api/trials/recent                             the 50 newest uploads               (signed in)
     GET  /api/tests/{testId}/session                    the session record (session.json)  (signed in)
 
@@ -14,13 +15,14 @@ The headset has no login, so it proves itself with a token:  Authorization: Bear
   - the shared upload token (step 1 apps): VFC_UPLOAD_TOKEN if set, else data/upload_token.txt. Any safe test ID.
     Kept so the current APK keeps working; remove once the Unity app pairs.
 
-Where files go (folder convention, 30 Nov 2026; file names per eye since 2 Dec 2026):
+Where files go (folder convention, 30 Nov 2026; file names by kind since 18 Dec 2026):
   - a test started from the console: a folder per participant, in it a folder per session (one test), in it
-    one CSV per test run, named by the eye TESTED and the test number within that eye (1-12, from the plan):
-        data/uploads/<ID>_<Name>/<YYYY-MM-DD_HH-MM-SS>/<left|right>_t<NN>.csv
-        e.g. data/uploads/P002_andrew/2026-12-02_10-15-00/left_t03.csv; trial 15 of a both-eyes test is right_t03.csv
+    one CSV per test run, named by the eye TESTED, the kind (sm smooth, sa saccadic) and its number, 1-6 (from the plan):
+        data/uploads/<ID>_<Name>/<YYYY-MM-DD_HH-MM-SS>/<left|right>_<sm|sa>_<N>.csv
+        e.g. data/uploads/P002_andrew/2026-12-02_10-15-00/left_sm_3.csv; trial 15 of a both-eyes test is right_sm_3.csv
     The session folder is when the test started (from its testId; if two tests start in the same second, the
-    second gets the testId's 4-letter code added). A later attempt adds _a<attempt>: left_t09_a2.csv.
+    second gets the testId's 4-letter code added). A later attempt adds _a<attempt>: left_sa_3_a2.csv.
+    Files from before 18 Dec 2026 keep their names (left_t01..left_t12); the trials table holds each file's path.
     session.json in the same folder lists every test, every attempt (skips too) and the attempt that counts.
     Tests started before 2 Dec 2026 have no stored plan and keep the old names (<eye>_t<trial>.csv).
     The ID keeps two people with the same name apart; if a name is edited later the existing folder is reused.
@@ -36,6 +38,7 @@ import gzip
 import hmac
 import io
 import json
+import math
 import os
 import re
 import secrets
@@ -48,6 +51,8 @@ from fastapi.responses import JSONResponse
 
 import datafiles
 import storage
+
+from .protocol import file_label
 
 MAX_BODY_BYTES = 50 * 1024 * 1024        # what may arrive over the wire
 MAX_CSV_BYTES = 200 * 1024 * 1024        # what it may unpack to (stops a "zip bomb")
@@ -120,7 +125,7 @@ def destination(test_id: str, trial: int, attempt: int, eye_occluded: str):
     suffix = f"_a{attempt}" if attempt > 1 else ""
     item = plan_item(test_id, trial)
     if item:
-        return folder / f"{item['eye']}_t{item['test']:02d}{suffix}.csv"
+        return folder / f"{file_label(item)}{suffix}.csv"
     tested = {"right": "left", "left": "right"}.get(eye_occluded, "both")
     return folder / f"{tested}_t{trial}{suffix}.csv"
 
@@ -190,8 +195,8 @@ def session_record(test_id: str, links: bool = True) -> dict | None:
         for t in ok:
             covered.setdefault((t["eye"], t["test"]), child)
         follow_ups.append({"testId": child, "started": child_info["started_at"], "outcome": child_info["outcome"],
-                           "tests": [f"{t['eye']} {t['test']}" for t in child_tests],
-                           "recorded": [f"{t['eye']} {t['test']}" for t in ok]})
+                           "tests": [file_label(t) for t in child_tests],
+                           "recorded": [file_label(t) for t in ok]})
     for t in tests:
         final = t["final"]
         if final and final["outcome"] == "ok":
@@ -395,6 +400,36 @@ def read_csv(text: bytes, trial: int) -> tuple[int, int, str]:
     return samples, valid, eye
 
 
+def gaze_trace(text: bytes, eye: str) -> dict | None:
+    """The gaze of one eye, for the website's graphs: {eye, sample: [...], x: [...], y: [...]}. sample = the trajectory
+    row on screen at that moment; x/y = degrees right/up of straight ahead, relative to the head (like the
+    trajectory, which is centred on the tested eye), or None where the gaze wasn't valid.
+    None if the recording has no head-relative columns (only very old or foreign files)."""
+    rows = csv.DictReader(io.StringIO(text.decode("utf-8-sig"), newline=""))
+    side = "r" if eye == "right" else "l"
+    gx, gy, gz, conf = (f"gaze_dir_head_{side}_x", f"gaze_dir_head_{side}_y", f"gaze_dir_head_{side}_z", f"conf_{side}")
+    if not {"sample", gx, gy, gz} <= set(rows.fieldnames or []):
+        return None
+    out: dict = {"eye": eye, "sample": [], "x": [], "y": []}
+    for row in rows:
+        try:
+            sample = round(float(row["sample"]))
+        except (TypeError, ValueError):
+            continue                                  # the ball's row is unknown: nothing to compare with
+        x = y = None
+        try:
+            ahead = float(row[gz])
+            if float(row[conf]) >= VALID_CONFIDENCE and ahead > 0:
+                x = round(math.degrees(math.atan2(float(row[gx]), ahead)), 2)
+                y = round(math.degrees(math.atan2(float(row[gy]), ahead)), 2)
+        except (TypeError, ValueError):
+            pass
+        out["sample"].append(sample)
+        out["x"].append(x)
+        out["y"].append(y)
+    return out
+
+
 # ---------------- the routes ----------------
 def create_router(require_user) -> APIRouter:
     """`require_user` is app.py's sign-in check, used for the routes the website calls."""
@@ -474,15 +509,31 @@ def create_router(require_user) -> APIRouter:
             rows = conn.execute("SELECT * FROM trials WHERE test_id = ? ORDER BY trial, attempt", (test_id,)).fetchall()
         return {"trials": rows_to_json(rows)}
 
-    @router.get("/api/tests/{test_id}/trials/{n}/file")
-    def download_trial(test_id: str, n: int, request: Request, attempt: int = 1):
-        require_user(request)
+    def saved_trial(test_id: str, n: int, attempt: int):
+        """(path, eye_occluded) of an uploaded trial; 404 if there is none."""
         with closing(storage.get_connection()) as conn:
-            row = conn.execute("SELECT path FROM trials WHERE test_id = ? AND trial = ? AND attempt = ?",
+            row = conn.execute("SELECT path, eye_occluded FROM trials WHERE test_id = ? AND trial = ? AND attempt = ?",
                                (test_id, n, attempt)).fetchone()
         path = storage.DATA_DIR / row["path"] if row else None
         if not path or not path.is_file():
             raise HTTPException(404, "That trial hasn't been uploaded")
+        return path, row["eye_occluded"]
+
+    @router.get("/api/tests/{test_id}/trials/{n}/trace")
+    def trial_trace(test_id: str, n: int, request: Request, attempt: int = 1):
+        require_user(request)
+        path, covered = saved_trial(test_id, n, attempt)
+        item = plan_item(test_id, n)
+        eye = item["eye"] if item else {"left": "right"}.get(covered, "left")
+        trace = gaze_trace(datafiles.read_bytes(path), eye)
+        if trace is None:
+            raise HTTPException(404, "That recording has no head-relative gaze to draw")
+        return trace
+
+    @router.get("/api/tests/{test_id}/trials/{n}/file")
+    def download_trial(test_id: str, n: int, request: Request, attempt: int = 1):
+        require_user(request)
+        path, _ = saved_trial(test_id, n, attempt)
         # bytes, not a file: on Cloudflare large files are kept in Durable Object storage (datafiles.py)
         return Response(datafiles.read_bytes(path), media_type="text/csv",
                         headers={"Content-Disposition": f'attachment; filename="{path.name}"'})

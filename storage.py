@@ -318,7 +318,13 @@ def plan_of(test_id):
     """The test's plan [{trial, eye, test, kind, trajectoryId}], or None for tests made before 2 Dec 2026."""
     with get_connection() as conn:
         row = conn.execute("SELECT plan FROM tests WHERE test_id = ?", (test_id,)).fetchone()
-    return json.loads(row["plan"]) if row and row["plan"] else None
+    if not row or not row["plan"]:
+        return None
+    plan = json.loads(row["plan"])
+    for item in plan:             # the trajectory files were renamed fove_... -> meta_... on 18 Dec 2026
+        if (item.get("trajectoryId") or "").startswith("fove_"):
+            item["trajectoryId"] = "meta_" + item["trajectoryId"][len("fove_"):]
+    return plan
 
 
 def record_attempt(test_id, trial, attempt, outcome, phase=None, trajectory_id=None, duration_ms=None, segment=1):

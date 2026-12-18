@@ -248,7 +248,7 @@ def create_router(hub: HeadsetHub, require_user) -> APIRouter:
             except CommandError as err:
                 return reply(err.message)
             storage.log_event(test_id, "follow-up session started",
-                              {"followUp": new_id, "tests": [f"{i['eye']} {i['test']}" for i in items], "reason": reason}, by=user)
+                              {"followUp": new_id, "tests": [p.file_label(i) for i in items], "reason": reason}, by=user)
             uploads.write_manifest(test_id)
             return reply(testId=new_id, follows=test_id)
 

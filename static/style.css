@@ -302,6 +302,31 @@ button.cell:hover { border-color: var(--text); }
 .controls .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 
 
+/* ---------------- gaze graphs (18 Dec 2026, static/js/traces.js) ---------------- */
+.traces { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; margin-top: 12px; }
+.trace-card { display: flex; flex-direction: column; gap: 6px; text-align: left; background: var(--raised); border: 1px solid var(--border); border-radius: var(--radius-row); padding: 10px 12px; cursor: pointer; }
+.trace-card:hover { border-color: var(--text); }
+.trace-name { font-size: 13px; font-weight: 600; }
+.trace-name small { font-weight: 400; color: var(--muted); margin-left: 6px; }
+.trace-plot { display: grid; align-items: center; height: 84px; }
+.trace-plot svg { width: 100%; height: 84px; }
+.trace-plot path, .trace-dialog path { fill: none; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+path.zero, path.rule { stroke: var(--border); stroke-width: 1; }
+path.zero { stroke: var(--control); }
+path.ball { stroke: var(--muted); stroke-opacity: .5; stroke-width: 3; }
+path.gaze { stroke: var(--accent); stroke-width: 1.5; }
+.trace-key { display: flex; gap: 14px; font-size: 13px; color: var(--muted); }
+.trace-key span { display: inline-flex; align-items: center; gap: 6px; }
+.trace-key i { width: 18px; height: 3px; border-radius: 2px; background: var(--accent); }
+.trace-key i.k-ball { background: var(--muted); opacity: .5; }
+.trace-dialog { width: min(1000px, calc(100vw - 32px)); max-height: calc(100vh - 32px); border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--ground); color: var(--text); padding: var(--pad); box-shadow: var(--shadow-float); }
+.trace-dialog::backdrop { background: rgba(0, 0, 0, .45); }
+.trace-dialog h3 { font-size: 14px; margin: 14px 0 4px; }
+.trace-dialog svg { display: block; width: 100%; }
+.trace-dialog text { font-size: 12px; fill: var(--muted); }
+.trace-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 10px; }
+.trace-tries { display: flex; gap: 8px; flex-wrap: wrap; }
+
 /* panels whose last line is pinned to the bottom (an action or a total), so a taller neighbour never leaves a hole */
 .panel.col { display: flex; flex-direction: column; }
 .panel.col > .foot { margin-top: auto; padding-top: 14px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }

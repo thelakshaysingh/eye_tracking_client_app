@@ -103,9 +103,11 @@ const eyesOf = (eye) => (eye === "both" ? ["left", "right"] : [eye]);
 export const perEye = (eye, total) => Math.max(1, Math.ceil((total || trialsFor(eye)) / eyesOf(eye).length));
 export const totalOf = (eye, results) => perEye(eye, results ? results.split(" ").length : trialsFor(eye)) * eyesOf(eye).length;
 
-/** A test in words, from its plan entry: "Left eye, test 9 (saccadic 3)". */
-export const kindNo = (item) => (item.kind === "saccadic" ? item.test - 6 : item.test);
-export const testWords = (item) => `${item.eye === "left" ? "Left" : "Right"} eye, test ${item.test} (${item.kind} ${kindNo(item)})`;
+/** A test in words, from its plan entry: "Left eye, saccadic 3 (left_sa_3)". fileLabel is also its file name
+ *  (18 Dec 2026; same rule as relay/protocol.py file_label). */
+export const kindNo = (item) => (item.kind === "saccadic" && item.test > 6 ? item.test - 6 : item.test);
+export const fileLabel = (item) => `${item.eye}_${item.kind === "saccadic" ? "sa" : "sm"}_${kindNo(item)}`;
+export const testWords = (item) => `${item.eye === "left" ? "Left" : "Right"} eye, ${item.kind} ${kindNo(item)} (${fileLabel(item)})`;
 
 /** The small trial strip in a participant's test history: one row per eye, one cell per trial.
  *  With the session's plan (and the server's per-test states) the cells sit at their test numbers, so a follow-up

@@ -284,7 +284,17 @@
         <button class="btn danger block" id="tCancel" type="button">Cancel test</button>
         <p class="meta" id="tNote" aria-live="polite"></p>
       </article>
+      <article class="panel s12" id="tracesPanel" hidden>
+        <div class="panel-head"><h2>Gaze and ball</h2><span class="trace-key"><span><i class="k-ball"></i>Ball</span><span><i class="k-gaze"></i>Recorded gaze</span></span></div>
+        <p class="meta">Left/right position over 20 seconds. Choose a test to enlarge it and see up/down too.</p>
+        <div class="traces" id="traces"></div>
+      </article>
     </div>
+    <dialog class="trace-dialog" id="traceDialog" aria-labelledby="traceTitle">
+      <div class="panel-head"><h2 id="traceTitle">&nbsp;</h2><button class="btn" id="traceClose" type="button">Close</button></div>
+      <div class="trace-bar"><div class="trace-tries" id="traceAttempts" hidden></div><span class="trace-key"><span><i class="k-ball"></i>Ball</span><span><i class="k-gaze"></i>Recorded gaze</span></span><a class="link" id="traceFile" href="#/">&nbsp;</a></div>
+      <div id="traceLarge"></div>
+    </dialog>
   </section>
 
   <!-- ============ SESSION RECORD AND LOG (18 Dec 2026, static/js/record.js) ============ -->

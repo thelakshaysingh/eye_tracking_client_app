@@ -3,10 +3,10 @@
 // session.json in the session folder: how complete it is, its sittings, every test with its attempts and files,
 // linked sessions, and the log. The raw JSON is one click away (Download session.json).
 
-import { $, api, esc, eyeWord, fillAvatar, fmtTime, fmtWhen, minutesBetween, setTop, stripHTML } from "./core.js";
+import { $, api, esc, eyeWord, fileLabel, fillAvatar, fmtTime, fmtWhen, minutesBetween, setTop, stripHTML } from "./core.js";
 
 const kindWord = (k) => ({ smooth: "Smooth", saccadic: "Saccadic" })[k] || k || "";
-const testName = (t) => `${t.eye === "left" ? "Left" : "Right"} ${t.test}`;
+const testName = (t) => (t.kind ? fileLabel(t) : `test ${t.test}`);
 const outcomeWord = { ok: "recorded", skipped: "skipped", repeated: "repeated", restarted: "restarted" };
 const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "");
 const endedWord = (how) => ({ ended: "the headset went back to login", interrupted: "interrupted (server restart, refused or unpaired)" })[how] || how;
@@ -87,7 +87,7 @@ function renderTests(rec, testId) {
 // The server's log lines in words. Unknown events show their name and details, so nothing is hidden.
 function sentence(line, rec) {
   const item = line.trial ? rec.tests.find((t) => t.trial === line.trial) : null;
-  const which = item ? `${testName(item)} (${kindWord(item.kind).toLowerCase()})` : line.trial ? `trial ${line.trial}` : "";
+  const which = item ? testName(item) : line.trial ? `trial ${line.trial}` : "";
   const by = line.by ? ` by ${line.by}` : "";
   switch (line.event) {
     case "session started": return `Session started${by}${line.headset ? ` on ${line.headset}` : ""}${line.eye ? `, ${eyeWord(line.eye).toLowerCase()}` : ""}`;

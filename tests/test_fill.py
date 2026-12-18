@@ -6,6 +6,7 @@ Run:  python3 -m pytest tests -q
 """
 import json
 
+from relay.protocol import file_label
 from relay.sample_trial import make_csv
 from test_relay import SimHeadset, client, headset, pair, participant, sign_in, wait_until  # noqa: F401  (client is a fixture)
 
@@ -67,7 +68,7 @@ def test_reopen_fills_skipped_tests_in_the_same_session(client):
         assert rec["completeness"]["complete"] and rec["completeness"]["toFill"] == []
         t2 = rec["tests"][1]
         assert [(a["attempt"], a["segment"], a["outcome"]) for a in t2["attempts"]] == [(1, 1, "skipped"), (2, 2, "ok")]
-        assert t2["final"]["file"] == "left_t02_a2.csv" and t2["final"]["segment"] == 2 and t2["final"]["recordedOn"]
+        assert t2["final"]["file"] == "left_sm_2_a2.csv" and t2["final"]["segment"] == 2 and t2["final"]["recordedOn"]
         seg = rec["segments"]
         assert [(s["segment"], s["kind"], s["closedHow"]) for s in seg] == [(1, "main", "ended"), (2, "fill", "ended")]
         assert seg[1]["reason"] == "Participant tired" and seg[1]["openedBy"] == "admin" and seg[1]["requested"] == [2, 9]
@@ -79,7 +80,7 @@ def test_reopen_fills_skipped_tests_in_the_same_session(client):
 
         folder = storage.DATA_DIR / "uploads" / f"{pid}_Test-Person"
         session_dir = next(folder.iterdir())
-        assert (session_dir / "left_t02_a2.csv").exists() and (session_dir / "left_t09_a2.csv").exists()
+        assert (session_dir / "left_sm_2_a2.csv").exists() and (session_dir / "left_sa_3_a2.csv").exists()
         manifest = json.loads((session_dir / "session.json").read_text())
         assert manifest["completeness"]["complete"] and len(manifest["segments"]) == 2 and manifest["log"]
 
@@ -107,7 +108,7 @@ def test_follow_up_session_runs_only_the_missing_tests_and_links_back(client):
 
         child = record(client, new_id)
         assert child["follows"] == test_id and [t["test"] for t in child["tests"]] == [i for i in range(1, 13) if i in missing]
-        assert all(t["final"]["file"] == f"left_t{t['test']:02d}.csv" for t in child["tests"])     # original test numbers
+        assert all(t["final"]["file"] == f"{file_label(t)}.csv" for t in child["tests"])     # original test numbers
         assert child["log"][0]["event"] == "follow-up session started" and child["log"][0]["reason"] == "Ran out of time"
 
         parent = record(client, test_id)

@@ -60,8 +60,8 @@ class ErrorCode:
 # Assets/Resources/Trajectories/<trajectoryId>.csv
 # --------------------------------------------------------------------------
 TRIAL_SETS: dict[str, list[tuple[str, str]]] = {
-    "vfc12-v1": [("smooth", f"fove_smooth_{i}") for i in range(1, 7)]
-                + [("saccadic", f"fove_saccadic_{i}") for i in range(1, 7)],
+    "vfc12-v1": [("smooth", f"meta_smooth_{i}") for i in range(1, 7)]
+                + [("saccadic", f"meta_saccadic_{i}") for i in range(1, 7)],
 }
 TRIAL_SET = os.environ.get("VFC_TRIAL_SET", "vfc12-v1")
 
@@ -72,6 +72,14 @@ def plan_for(eye: str, set_id: str | None = None) -> list[dict[str, Any]]:
     eyes = ["left", "right"] if eye == "both" else [eye]
     return [{"trial": e * len(tests) + k, "eye": side, "test": k, "kind": kind, "trajectoryId": traj}
             for e, side in enumerate(eyes) for k, (kind, traj) in enumerate(tests, 1)]
+
+
+def file_label(item: dict[str, Any]) -> str:
+    """A test's short name, used for its file and on the website: left_sm_1..6 (tests 1-6, smooth pursuit) and
+    left_sa_1..6 (tests 7-12, saccadic); right_... for the right eye (18 Dec 2026). Same rule in static/js/core.js
+    fileLabel and Unity's TestRunner.FileLabel."""
+    saccadic, test = item["kind"] == "saccadic", item["test"]
+    return f"{item['eye']}_{'sa' if saccadic else 'sm'}_{test - 6 if saccadic and test > 6 else test}"
 
 
 def trials_for(eye: str) -> int:

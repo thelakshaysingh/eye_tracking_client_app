@@ -7,6 +7,7 @@ Run:  python3 -m pytest tests -q
 import asyncio
 import importlib
 import json
+import math
 import sys
 import threading
 import time
@@ -223,7 +224,7 @@ def test_full_left_eye_test_with_uploads(client):
         wait_until(lambda: headset(client, sim.device_id)["status"] == "review", what="main run done")
         h = headset(client, sim.device_id)
         assert (h["participant"], h["eye"], h["total"], h["results"]) == (pid, "left", 12, ["ok"] * 12)
-        assert [i["trajectoryId"] for i in h["plan"]][:7] == [*(f"fove_smooth_{n}" for n in range(1, 7)), "fove_saccadic_1"]
+        assert [i["trajectoryId"] for i in h["plan"]][:7] == [*(f"meta_smooth_{n}" for n in range(1, 7)), "meta_saccadic_1"]
         assert h["allowed"] == ["test.retake", "session.end"]
 
         tests = client.get(f"/api/participants/{pid}").json()["tests"]
@@ -243,7 +244,7 @@ def test_full_left_eye_test_with_uploads(client):
         session = f"{d[:4]}-{d[4:6]}-{d[6:]}_{t[:2]}-{t[2:4]}-{t[4:]}"
         with storage.get_connection() as conn:
             paths = [r[0] for r in conn.execute("SELECT path FROM trials WHERE test_id = ? ORDER BY trial", (test_id,))]
-        assert paths == [f"uploads/{pid}_Test-Person/{session}/left_t{n:02d}.csv" for n in range(1, 13)], paths[:2]
+        assert paths == [f"uploads/{pid}_Test-Person/{session}/left_{k}_{n}.csv" for k in ("sm", "sa") for n in range(1, 7)], paths[:2]
         with storage.get_connection() as conn:
             kinds = [r[0] for r in conn.execute("SELECT kind FROM trials WHERE test_id = ? ORDER BY trial", (test_id,))]
         assert kinds == ["smooth"] * 6 + ["saccadic"] * 6
@@ -353,8 +354,8 @@ def test_plan_is_12_tests_per_eye_smooth_then_saccadic():
     assert [i["eye"] for i in both] == ["left"] * 12 + ["right"] * 12
     assert [i["test"] for i in both] == list(range(1, 13)) * 2
     assert [i["kind"] for i in both[:12]] == ["smooth"] * 6 + ["saccadic"] * 6
-    assert both[14] == {"trial": 15, "eye": "right", "test": 3, "kind": "smooth", "trajectoryId": "fove_smooth_3"}
-    assert both[18]["trajectoryId"] == "fove_saccadic_1"
+    assert both[14] == {"trial": 15, "eye": "right", "test": 3, "kind": "smooth", "trajectoryId": "meta_smooth_3"}
+    assert both[18]["trajectoryId"] == "meta_saccadic_1"
     assert p.plan_for("right")[0]["eye"] == "right" and p.trials_for("left") == 12
 
 
@@ -392,8 +393,8 @@ def test_skipped_and_chosen_tests_are_repeated_in_the_same_session(client):
         t1, t5 = record["tests"][0], record["tests"][4]
         assert [a["outcome"] for a in t1["attempts"]] == ["skipped", "ok"]
         assert {k: t1["final"][k] for k in ("attempt", "outcome", "file", "segment")} == \
-            {"attempt": 2, "outcome": "ok", "file": "left_t01_a2.csv", "segment": 1}
-        assert t5["final"]["file"] == "left_t05_a2.csv" and t5["attempts"][0]["file"] == "left_t05.csv"
+            {"attempt": 2, "outcome": "ok", "file": "left_sm_1_a2.csv", "segment": 1}
+        assert t5["final"]["file"] == "left_sm_5_a2.csv" and t5["attempts"][0]["file"] == "left_sm_5.csv"
         assert [a["phase"] for a in t5["attempts"]] == ["main", "retake"]
         folder = storage.DATA_DIR / "uploads" / f"{pid}_Test-Person"
         manifest = json.loads(next(folder.glob("*/session.json")).read_text())
@@ -439,7 +440,7 @@ def test_both_eyes_rest_between_eyes_and_right_eye_file_names(client):
         wait_until(lambda: len(sim.uploads) == 24, what="24 uploads")
         with storage.get_connection() as conn:
             rows = {r[0]: r[1] for r in conn.execute("SELECT trial, path FROM trials WHERE test_id = ?", (test_id,))}
-        assert rows[15].endswith("/right_t03.csv") and rows[12].endswith("/left_t12.csv")
+        assert rows[15].endswith("/right_sm_3.csv") and rows[12].endswith("/left_sa_6.csv")
         assert {r["eye_occluded"] for r in client.get(f"/api/tests/{test_id}/trials").json()["trials"] if r["trial"] > 12} == {"left"}
 
 
@@ -463,3 +464,40 @@ def test_headset_name_is_the_model_or_the_typed_name_and_reaches_the_headset(cli
     with SimHeadset(client, token=sim.token) as again:                          # reconnect: told its name again
         wait_until(lambda: any(m["type"] == "device.info" and m["payload"]["name"] == "Room 2 Quest" for m in again.received),
                    what="name on reconnect")
+
+
+def test_file_labels_and_old_trajectory_names(client):
+    """18 Dec 2026: left_sm_1..6 / left_sa_1..6, and plans saved with the old fove_ names read as meta_."""
+    import storage
+    from relay import protocol as p
+    both = p.plan_for("both")
+    assert [p.file_label(i) for i in both] == [f"{e}_{k}_{n}" for e in ("left", "right") for k in ("sm", "sa") for n in range(1, 7)]
+    sign_in(client)
+    pid = participant(client)
+    old = [{**i, "trajectoryId": i["trajectoryId"].replace("meta_", "fove_")} for i in p.plan_for("left")]
+    storage.start_test("old-plan", pid, "Quest", "dev-1", "left", "vfc12-v1", old)
+    assert storage.plan_of("old-plan") == p.plan_for("left")
+
+
+def test_gaze_trace_for_the_graphs(client):
+    """GET .../trace: the tested eye's gaze in degrees, matched to the trajectory row; lost gaze is null."""
+    from relay.uploads import gaze_trace
+    text = make_csv(rows=70, trial=1, bad_fraction=0.2).encode()
+    auth = {"Authorization": f"Bearer {SHARED_TOKEN}"}
+    assert client.post("/api/tests/trace-1/trials/1", content=text, headers=auth).status_code == 200
+    assert client.get("/api/tests/trace-1/trials/1/trace").status_code == 401
+    sign_in(client)
+    trace = client.get("/api/tests/trace-1/trials/1/trace").json()
+    assert trace["eye"] == "left" and trace["sample"] == list(range(70)) and None in trace["x"]
+    ball = [math.degrees(math.atan2(0.35 * math.sin(k / 70 * math.pi), 1.2)) for k in range(70)]
+    assert all(abs(g - b) < 1 for g, b in zip(trace["x"], ball) if g is not None)
+    assert client.get("/api/tests/trace-1/trials/2/trace").status_code == 404
+    assert gaze_trace(make_csv(rows=5, extras=False).encode(), "left") is None
+
+
+def test_the_website_has_every_trajectory_of_the_plan():
+    from relay import protocol as p
+    folder = Path(__file__).resolve().parent.parent / "static" / "trajectories"
+    for item in p.plan_for("left"):
+        lines = (folder / f"{item['trajectoryId']}.csv").read_text().split()
+        assert lines[0] == "sample,x,y,z" and len(lines) == 1401

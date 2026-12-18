@@ -5,6 +5,9 @@ and update their paths in data/vfc.db. Step 1 uploads (headset-made IDs such as 
     .venv/bin/python tools/organise_uploads.py           # show what would move (nothing changes)
     .venv/bin/python tools/organise_uploads.py --apply   # move the files and update the database
 
+Since 18 Dec 2026 --apply would also rename older left_t01..left_t12 files to left_sm_1..left_sa_6. Ayush chose to
+leave those as they are, so don't run it for that without asking.
+
 Files are moved, never copied or deleted. Old folders left empty are removed when possible.
 """
 import sys
