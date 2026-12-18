@@ -64,6 +64,17 @@ async function upload(files) {
   else toast(added === 1 ? "Report added" : `${added} reports added`);
 }
 
+// A tile opens its session; a link inside it (or a key press on the tile) wins as usual.
+$("pTests").addEventListener("click", (e) => {
+  if (e.target.closest("a")) return;
+  const row = e.target.closest(".test-row.clickable");
+  if (row) location.hash = row.dataset.href;
+});
+$("pTests").addEventListener("keydown", (e) => {
+  const row = e.target.closest?.(".test-row.clickable");
+  if (row && e.target === row && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); location.hash = row.dataset.href; }
+});
+
 $("pFiles").addEventListener("change", () => { upload($("pFiles").files); $("pFiles").value = ""; });
 const drop = $("pDrop");
 for (const type of ["dragenter", "dragover"]) drop.addEventListener(type, (e) => { e.preventDefault(); drop.classList.add("over"); });
@@ -92,12 +103,17 @@ function testRow(t, all) {
   ].filter(Boolean).join(" · ");
   const counts = `${ok} of ${total} recorded${skipped ? ` · ${skipped} skipped` : ""}${c?.missing ? ` · ${c.missing} not run` : ""}${c?.inFollowUp ? ` · ${c.inFollowUp} in follow-up` : ""}`;
   const canFill = c && c.toFill.length && !t.openOn && t.outcome !== "running";
+  // 18 Dec 2026: the whole tile opens the session's page (its grid); the links are shortcuts into it
+  const page = `#/p/${esc(t.participant_id)}/s/${encodeURIComponent(t.test_id)}`;
+  const live = t.outcome === "running" || t.openOn;
   const links = [
-    canFill ? `<a class="link meta" href="#/p/${esc(t.participant_id)}/fill/${encodeURIComponent(t.test_id)}">Fill in missing tests</a>` : "",
-    t.plan ? `<a class="link meta" href="/api/tests/${encodeURIComponent(t.test_id)}/session" target="_blank" rel="noopener">Session record and log</a>` : "",
+    live && t.plan ? `<a class="link meta" href="${page}">Return to session</a>` : "",
+    canFill ? `<a class="link meta" href="${page}?fill">Fill in missing tests</a>` : "",
+    t.plan ? `<a class="link meta" href="${page}/record">Session record and log</a>` : "",
   ].filter(Boolean).join("");
   const plan = t.plan ? JSON.parse(t.plan) : null;
-  return `<div class="test-row">
+  const open = t.plan ? ` clickable" data-href="${page}" tabindex="0" role="link" aria-label="Open the session of ${esc(fmtWhen(t.started_at))}` : "";
+  return `<div class="test-row${open}">
     <div><span class="when">${fmtWhen(t.started_at)}</span>
       <span class="meta" style="display:block">${eyeWord(t.eye)} · ${esc(t.headset)} · ${minutesBetween(t.started_at, t.ended_at)} min</span>${notes ? `<span class="meta" style="display:block">${esc(notes)}</span>` : ""}</div>
     <div style="text-align:right">${pill}<span class="meta num" style="display:block;margin-top:4px">${counts}</span><div class="test-links">${links}</div></div>

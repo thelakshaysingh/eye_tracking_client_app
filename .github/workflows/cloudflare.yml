@@ -1,3 +1,4 @@
+# The Worker's files are in deploy/cloudflare/ (18 Dec 2026); the server and website are shared at the repo top.
 # Checks every push, and deploys the Worker with pywrangler only when someone presses "Run workflow"
 # (Actions tab -> Cloudflare -> Run workflow -> deploy: true). Nothing deploys on its own.
 # Repository secrets needed for a deploy: CLOUDFLARE_API_TOKEN (Workers Scripts: Edit, D1: Edit), CLOUDFLARE_ACCOUNT_ID.
@@ -32,12 +33,16 @@ jobs:
             exit 1
           fi
 
-      - uses: astral-sh/setup-uv@v6
-      - name: Tests
-        run: uv run --group local pytest -q tests
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Tests (shared server + tests/cloudflare)
+        run: |
+          pip install -q -r requirements-laptop.txt pytest httpx
+          python -m pytest -q tests
 
       - name: Website copy for the asset CDN
-        run: python3 tools/build_assets.py
+        run: python3 deploy/cloudflare/build_assets.py
 
   deploy:
     needs: check
@@ -51,6 +56,7 @@ jobs:
         with:
           node-version: 22
       - name: Deploy with pywrangler
+        working-directory: deploy/cloudflare      # wrangler.toml and the Worker's pyproject.toml live here
         run: uv run pywrangler deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

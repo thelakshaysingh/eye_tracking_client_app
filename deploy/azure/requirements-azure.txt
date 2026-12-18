@@ -1,0 +1,4 @@
+# The server on an Azure VM with Azure Database for PostgreSQL (deploy/azure/README.md).
+-r ../../requirements-laptop.txt
+psycopg[binary]>=3.2
+psycopg-pool>=3.2

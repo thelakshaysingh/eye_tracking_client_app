@@ -4,7 +4,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "deploy" / "cloudflare" / "src"))
 
 from d1_copy import D1Copy  # noqa: E402
 

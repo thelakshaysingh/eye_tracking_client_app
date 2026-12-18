@@ -1,5 +1,4 @@
-# Laptop server only (pip install -r requirements-laptop.txt). Not named requirements.txt: pywrangler refuses to deploy
-# while that file exists. The Worker's packages are in pyproject.toml.
+# Laptop server: pip install -r requirements-laptop.txt (the Azure VM uses requirements-azure.txt, which includes this).
 fastapi>=0.115
 uvicorn[standard]>=0.30
 bcrypt

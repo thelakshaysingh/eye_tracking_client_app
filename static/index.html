@@ -37,6 +37,9 @@
     </div>
   </div>
 
+  <!-- ============ SESSION RUNNING banner (every screen after sign-in; main.js checkLive) ============ -->
+  <div class="live-banner" id="liveBanner" role="status" aria-live="polite" hidden></div>
+
   <!-- ============ SIGN IN ============ -->
   <section class="signin" data-screen="signin" hidden>
     <div class="panel">
@@ -280,6 +283,39 @@
         </div>
         <button class="btn danger block" id="tCancel" type="button">Cancel test</button>
         <p class="meta" id="tNote" aria-live="polite"></p>
+      </article>
+    </div>
+  </section>
+
+  <!-- ============ SESSION RECORD AND LOG (18 Dec 2026, static/js/record.js) ============ -->
+  <section data-screen="record" hidden>
+    <div class="title-row">
+      <div class="who"><span class="avatar big" id="rAvatar"></span><div><h1 id="rName">&nbsp;</h1><p class="sub" id="rSub">&nbsp;</p></div></div>
+      <div class="actions"><a class="btn" id="rJson" href="#/">Download session.json</a><a class="btn primary" id="rGrid" href="#/">Open test grid</a></div>
+    </div>
+    <div class="grid">
+      <article class="panel s8 col">
+        <div class="panel-head"><h2>How complete</h2><span id="rState"></span></div>
+        <dl class="facts" id="rCounts"></dl>
+        <div class="strip-wrap" id="rStrip"></div>
+        <div class="record-links" id="rLinks" hidden></div>
+      </article>
+      <article class="panel s4 col">
+        <div class="panel-head"><h2>Sittings <span class="chip num" id="rSittingCount">0</span></h2></div>
+        <div class="rows" id="rSittings"></div>
+      </article>
+      <article class="panel s12">
+        <div class="panel-head"><h2>Tests</h2><span class="meta">The attempt that counts is the latest recorded one</span></div>
+        <div class="table-scroll">
+          <table class="table record-table">
+            <thead><tr><th>Test</th><th>Kind</th><th>Trajectory</th><th>Attempts</th><th>Counts</th><th>File</th><th class="num">Rows</th><th class="num">Valid</th></tr></thead>
+            <tbody id="rTests"></tbody>
+          </table>
+        </div>
+      </article>
+      <article class="panel s12">
+        <div class="panel-head"><h2>Log <span class="chip num" id="rLogCount">0</span></h2><span class="meta">Oldest first. Never edited.</span></div>
+        <ol class="log" id="rLog"></ol>
       </article>
     </div>
   </section>

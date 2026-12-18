@@ -1,0 +1,6 @@
+# Caddy gets and renews the HTTPS certificate (Let's Encrypt) by itself and passes WebSockets (/ws) through.
+# setup.sh writes your address in place of VFC_DOMAIN.
+VFC_DOMAIN {
+	encode gzip
+	reverse_proxy 127.0.0.1:3000
+}

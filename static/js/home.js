@@ -78,7 +78,8 @@ function renderToday(pd) {
 function renderHeadsets() {
   $("homeHeadsets").innerHTML = headsets.length ? headsets.map((h) => {
     const testing = h.online && ["running", "paused"].includes(h.status);
-    const link = testing ? ` <a class="link" href="#/p/${esc(h.participant)}/test">Open</a>` : "";
+    const open = h.testId && h.participant && h.status !== "login";    // any open session, even offline (18 Dec 2026)
+    const link = open ? ` <a class="link" href="#/p/${esc(h.participant)}/s/${encodeURIComponent(h.testId)}">Open</a>` : "";
     return `<div class="rowcard"><span class="dot${testing ? " busy" : h.online ? " on" : ""}"></span>
       <span class="grow"><span class="name">${esc(h.name)}</span><span class="meta">${esc(headsetWords(h))}</span></span>${link ? `<span class="end">${link}</span>` : ""}</div>`;
   }).join("") : `<div class="empty"><b>No headsets paired</b><a class="link" href="#/headsets">Pair one</a></div>`;

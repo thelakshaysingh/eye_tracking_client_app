@@ -8,6 +8,11 @@
 // 4 Dec 2026: the same page fills in a finished session (#/p/<ID>/fill/<testId>). The grid shows that session;
 // skipped and never-run tests start ticked. "Same session" reopens it on the headset (new attempts, same folder);
 // "New session" starts a follow-up session with only the ticked tests, linked to it. A reason is required.
+//
+// 18 Dec 2026: every session has its own address, #/p/<ID>/s/<testId>, live or finished. A live session shows its
+// controls (so Back, a closed tab or the banner can always return to it); a finished one shows its grid, and the
+// fill-in panel shows while a test is ticked; the missing and skipped tests start ticked (?fill is an old alias).
+// A new test (#/p/<ID>/test) moves to its session address as soon as the server gives it a testId.
 
 import { $, TRIALS_PER_EYE, acuityText, api, esc, eyeWord, fillAvatar, fmtWhen, headsetWords, perEye, setTop, startPolling, testWords, toast, trialsFor } from "./core.js";
 
@@ -24,19 +29,25 @@ const plans = {};        // eye -> the plan a new test would run (from the serve
 let selected = new Set();   // review: the trials ticked for repeating
 let selectedFor = null;     // the testId `selected` belongs to
 let fill = null;            // filling in a finished session: {id, record} (record = its session.json)
+let sessionId = null;       // the session this page's address names (#/p/<ID>/s/<testId>), or null for a new test
 
 const fillMode = () => document.querySelector("#tFillMode input:checked").value;   // reopen | followup
 
-export async function show(pid, fillId = null) {
+export async function show(pid, id = null) {
   person = null;
   fill = null;
+  sessionId = id;
   const [pd, hd, rec] = await Promise.all([api("GET", `/api/participants/${pid}`), api("GET", "/api/headsets"),
-    fillId ? api("GET", `/api/tests/${encodeURIComponent(fillId)}/session`) : null]);
+    id ? api("GET", `/api/tests/${encodeURIComponent(id)}/session`) : null]);
   if (!pd || !hd) { location.replace("#/participants"); return; }
-  if (fillId && (!rec || rec.participant !== pid)) { toast("That session can't be filled in", { bad: true }); location.replace(`#/p/${pid}`); return; }
-  if (rec) {
-    fill = { id: fillId, record: rec };
-    selected = new Set(rec.completeness.toFill);
+  if (id && (!rec || rec.participant !== pid)) { toast("That session can't be opened here", { bad: true }); location.replace(`#/p/${pid}`); return; }
+  headsets = hd.headsets;
+  // A live main run is driven like a new test; a finished session (or a fill-in sitting open now) uses `fill`.
+  const live = id && headsets.find((h) => h.testId === id && h.status !== "login");
+  const open = rec?.segments.find((s) => !s.closedAt);
+  if (rec && !(live && (!open || open.kind === "main"))) {
+    fill = { id, record: rec };
+    selected = new Set(rec.completeness.toFill);       // the missing and skipped tests start ticked (Ayush, 18 Dec 2026)
     selectedFor = null;
     $(`eye-${rec.eye}`).checked = true;
     $("fm-reopen").checked = true;
@@ -66,7 +77,7 @@ async function loadPlan(eye) {
 }
 
 // The headset testing this participant; when filling in, only one that has this session open.
-const mine = () => headsets.find((h) => h.participant === person?.id && h.status !== "login" && (!fill || h.testId === fill.id));
+const mine = () => headsets.find((h) => h.participant === person?.id && h.status !== "login" && (!sessionId || h.testId === sessionId));
 const chosen = () => headsets.find((h) => h.id === chosenId);
 
 async function refresh() {
@@ -78,6 +89,12 @@ async function refresh() {
   const now = mine()?.status;
   if (before === "running" && now === "review") toast(fill ? "Filled in and saved. Tick more tests, or finish." : "Main run finished and saved. Repeat tests, or end the session.");
   if (before === "running" && now === "done") toast("Test finished and saved to the profile");
+  const active = mine();
+  if (active?.testId && !sessionId) {               // a new test got its testId: give the page the session's address
+    sessionId = active.testId;
+    history.replaceState(null, "", `#/p/${person.id}/s/${encodeURIComponent(sessionId)}`);
+  }
+  if (before && !now && sessionId) { show(person.id, sessionId); return; }   // the sitting ended: show the finished session
   render();
 }
 
@@ -126,10 +143,11 @@ function render() {
   const look = active ? { outcome: (n) => outcomeOf(active, n), tries: (n) => attemptsOf(active, n) }
     : filling ? { outcome: (n) => ({ recorded: "ok", followUp: "fu", skipped: "skipped" })[stateOf(n)?.state], tries: (n) => stateOf(n)?.attempts.length || 0 }
     : { outcome: () => undefined, tries: () => 0 };
-  $("tFill").hidden = !filling;
+  $("tFill").hidden = !filling || !selected.size;
+  $("controlsTitle").textContent = filling && !selected.size ? "Session" : fill ? "Fill in" : "Test";    // a finished session: the fill-in choices appear once a test is ticked
 
   // the one main button changes with the state
-  const main = filling ? (fillMode() === "followup" ? `Start follow-up session (${selected.size})` : `Fill in selected (${selected.size})`)
+  const main = filling ? (!selected.size ? "Tick tests to fill in or redo" : fillMode() === "followup" ? `Start follow-up session (${selected.size})` : `Fill in selected (${selected.size})`)
     : fill && status === "review" ? "Finish filling in"
     : { setup: "Start test", ready: "Start test", running: "Pause", paused: "Resume", done: "End session", review: "End session" }[status];
   $("tMain").textContent = main;
@@ -268,7 +286,7 @@ $("tMain").addEventListener("click", async () => {
     if (!reason) { toast("Choose a reason first", { bad: true }); $("tReason").focus(); return; }
     const mode = fillMode();
     const ok = await send(`/api/tests/${encodeURIComponent(fill.id)}/fill`, { headset: h.id, trials: [...selected].sort((a, b) => a - b), reason, mode });
-    if (ok && mode === "followup") { toast("Follow-up session started"); location.hash = `#/p/${person.id}/test`; }
+    if (ok && mode === "followup") { toast("Follow-up session started"); location.hash = `#/p/${person.id}/test`; }   // moves to the new session's address
     else if (ok) toast("Session reopened. The ticked tests run now.");
     return;
   }

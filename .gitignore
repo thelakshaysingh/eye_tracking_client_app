@@ -25,14 +25,17 @@ __pycache__/
 *.pyc
 .pytest_cache/
 
-# Cloudflare: wrangler's local cache (holds the account id) and the website copy that tools/build_assets.py makes
+# Cloudflare (deploy/cloudflare/): wrangler's local cache (holds the account id), pywrangler's packages, and the
+# website + server copies that deploy/cloudflare/build_assets.py makes (edit the originals at the repo top)
 .wrangler/
 dist/
-# Copies of the server code that tools/build_assets.py puts into src/ (edit the originals in the project folder)
-src/app.py
-src/storage.py
-src/datafiles.py
-src/relay/
+deploy/cloudflare/src/app.py
+deploy/cloudflare/src/storage.py
+deploy/cloudflare/src/db.py
+deploy/cloudflare/src/datafiles.py
+deploy/cloudflare/src/relay/
+# Old copies from before the deploy/ split (18 Dec 2026)
+/src/
 
 # Local clutter
 .DS_Store
@@ -40,3 +43,6 @@ static-*.zip
 
 # Local handoff notes
 handoff/
+
+# graphify knowledge graph (rebuild with: graphify update .)
+graphify-out/

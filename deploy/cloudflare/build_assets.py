@@ -1,21 +1,22 @@
 """Prepare the Cloudflare deploy (run by wrangler.toml [build] before `pywrangler dev` / `pywrangler deploy`).
 
-    python3 tools/build_assets.py
+    python3 build_assets.py   (from deploy/cloudflare/)
 
 1. The website, for Cloudflare's asset CDN:
-     dist/index.html  <- static/index.html   (served at /)
-     dist/static/...  <- static/...          (the page links to /static/js/main.js etc.)
+     deploy/cloudflare/dist/index.html  <- static/index.html   (served at /)
+     deploy/cloudflare/dist/static/...  <- static/...          (the page links to /static/js/main.js etc.)
 2. The server code, which the Worker (src/entry.py) runs inside a Durable Object:
-     src/app.py, src/storage.py, src/datafiles.py, src/relay/  <- the same files in the project folder
+     deploy/cloudflare/src/app.py, storage.py, db.py, datafiles.py, relay/  <- the same files at the repo top
    These copies are gitignored: always edit the originals.
 Only these files are copied: never data/, credentials.json, tests or .DS_Store.
 """
 import fnmatch
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-STATIC, DIST, SRC = ROOT / "static", ROOT / "dist", ROOT / "src"
-SERVER_FILES = ["app.py", "storage.py", "datafiles.py"]
+HERE = Path(__file__).resolve().parent                  # deploy/cloudflare: wrangler.toml, src/entry.py, dist/
+ROOT = HERE.parent.parent                               # the repo: app.py, relay/, static/ (shared with Azure)
+STATIC, DIST, SRC = ROOT / "static", HERE / "dist", HERE / "src"
+SERVER_FILES = ["app.py", "storage.py", "db.py", "datafiles.py"]   # db.py: storage imports it (SQLite here)
 SKIP = [".DS_Store", "*.zip", "*.map", "__pycache__", "*.pyc"]
 
 # Only files whose bytes differ are written, and nothing is deleted and recreated wholesale: `pywrangler dev` watches

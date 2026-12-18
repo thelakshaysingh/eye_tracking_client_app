@@ -1,9 +1,10 @@
-# Cloudflare Worker config for the VFC Analyser website. Deploy with pywrangler, not wrangler:
+# Cloudflare Worker config for the VFC Analyser website. Run from deploy/cloudflare/ (the Workers Builds root
+# directory). Deploy with pywrangler, not wrangler:
 #     uv run pywrangler dev       (local, http://localhost:8787)
 #     uv run pywrangler deploy    (needs the person's go-ahead; see handoff/DEPLOY_CLOUDFLARE.md)
 # Docs: https://developers.cloudflare.com/workers/languages/python/
 name = "vfc-analyser"
-main = "src/entry.py"                     # only src/ is bundled; tools/build_assets.py copies the server code into it
+main = "src/entry.py"                     # only src/ is bundled; build_assets.py copies the server code into it
 compatibility_date = "2026-12-01"
 compatibility_flags = ["python_workers"]
 workers_dev = true
@@ -17,10 +18,10 @@ keep_vars = true
 # ]
 
 # The website (index.html, /static/...) is served by Cloudflare's asset CDN, not by Python.
-# tools/build_assets.py copies static/ into dist/ so the existing /static/... links keep working.
+# build_assets.py copies static/ into dist/ so the existing /static/... links keep working.
 # It also copies the server code (app.py, storage.py, datafiles.py, relay/) into src/ for the Worker.
 [build]
-command = "python3 tools/build_assets.py"
+command = "python3 build_assets.py"
 
 [assets]
 directory = "./dist"
