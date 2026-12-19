@@ -220,6 +220,8 @@ def test_full_left_eye_test_with_uploads(client):
         assert "error" not in data, data
         test_id = data["testId"]
         assert test_id.startswith(pid + "-")
+        assigned = [m["payload"] for m in sim.received if m["type"] == "patient.assign"]
+        assert assigned == [{"username": pid}]                 # the headset gets the ID, never the name
 
         wait_until(lambda: headset(client, sim.device_id)["status"] == "review", what="main run done")
         h = headset(client, sim.device_id)

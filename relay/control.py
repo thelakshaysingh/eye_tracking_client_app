@@ -142,13 +142,13 @@ def create_router(hub: HeadsetHub, require_user) -> APIRouter:
             return None, None, f"{record['name']} is off or asleep"
         return record, username, None
 
-    async def to_test_room(device_id: str, record: dict, username: str, name: str) -> str | None:
+    async def to_test_room(device_id: str, record: dict, username: str) -> str | None:
         """patient.assign (if the headset is at login) and wait for test/idle. Returns a problem in words, or None."""
         seen = hub.seen.get(device_id)
         state = (seen.state if seen else None) or {}
         ready = lambda s: s["scene"] == "test" and s["status"] == "idle"
         if state.get("scene") == "login":
-            await hub.command(device_id, "patient.assign", {"username": username, "displayName": name})
+            await hub.command(device_id, "patient.assign", {"username": username})     # only the ID, never the name (Ayush, 19 Dec 2026)
             if not await hub.wait_for_state(device_id, lambda s: ready(s) and s.get("username") == username,
                                             hub.settings.ready_timeout_s):
                 return f"{record['name']} didn't reach the test room. Check the headset"
@@ -191,7 +191,7 @@ def create_router(hub: HeadsetHub, require_user) -> APIRouter:
         if problem:
             return reply(problem)
         try:
-            problem = await to_test_room(device_id, record, username, person["name"])
+            problem = await to_test_room(device_id, record, username)
             if problem:
                 return reply(problem)
             test_id = await run_new_session(device_id, record, pid, eye, p.plan_for(eye), p.TRIAL_SET, by=user)
@@ -209,7 +209,6 @@ def create_router(hub: HeadsetHub, require_user) -> APIRouter:
         if not plan:
             return reply("Sessions from before 2 Dec 2026 have no plan, so they can't be filled in")
         pid = info["participant_id"]
-        person = storage.get_participant(pid)
         mode = body.get("mode", "reopen")
         if mode not in ("reopen", "followup"):
             return reply("mode must be reopen or followup")
@@ -240,7 +239,7 @@ def create_router(hub: HeadsetHub, require_user) -> APIRouter:
             eyes = {item["eye"] for item in new_plan}
             eye = "both" if len(eyes) > 1 else eyes.pop()
             try:
-                problem = await to_test_room(device_id, record, username, person["name"])
+                problem = await to_test_room(device_id, record, username)
                 if problem:
                     return reply(problem)
                 new_id = await run_new_session(device_id, record, pid, eye, new_plan, trial_set,
@@ -254,7 +253,7 @@ def create_router(hub: HeadsetHub, require_user) -> APIRouter:
 
         segment = None
         try:
-            problem = await to_test_room(device_id, record, username, person["name"])
+            problem = await to_test_room(device_id, record, username)
             if problem:
                 return reply(problem)
             segment = storage.open_segment(test_id, device_id, record["name"], app_version, user, reason, chosen)

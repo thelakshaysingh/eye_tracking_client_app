@@ -1,5 +1,5 @@
 // The gaze graphs on a session's page (18 Dec 2026): one small graph per recorded test, and a click opens two large
-// ones (left/right and up/down over the 20 s) with a choice of attempt. Grey = the ball, green = the tested eye.
+// ones (x and y over the 20 s; x is positive to the right, y is positive upwards) with a choice of attempt. Grey = the ball, green = the tested eye.
 //
 // The ball comes from static/trajectories/<trajectoryId>.csv, copies of the Unity project's
 // Assets/Resources/Trajectories (sample,x,y,z in cm from the tested eye, 70 rows a second). If those files change
@@ -112,13 +112,13 @@ function small(ball, gaze) {
     + `${lines(ball, gaze, "x", (s) => s / end * W, (v) => H / 2 - v / RANGE * H / 2)}</svg>`;
 }
 
-function large(ball, gaze, axis, title, up, down) {
-  const W = 900, H = 230, left = 84, right = 12, top = 8, bottom = 26, end = lastRow(ball, gaze), seconds = end / ROWS_PER_SECOND;
+function large(ball, gaze, axis) {
+  const W = 900, H = 230, left = 52, right = 12, top = 8, bottom = 26, end = lastRow(ball, gaze), seconds = end / ROWS_PER_SECOND;
   const X = (s) => left + s / end * (W - left - right), Y = (v) => top + (H - top - bottom) * (0.5 - v / RANGE / 2);
-  const grid = [-20, 0, 20].map((v) => `<path class="${v ? "rule" : "zero"}" d="M${left} ${Y(v)}H${W - right}"/><text x="${left - 8}" y="${Y(v) + 4}" text-anchor="end">${v ? `${Math.abs(v)}° ${v > 0 ? up : down}` : "0°"}</text>`).join("");
+  const grid = [-20, 0, 20].map((v) => `<path class="${v ? "rule" : "zero"}" d="M${left} ${Y(v)}H${W - right}"/><text x="${left - 8}" y="${Y(v) + 4}" text-anchor="end">${v < 0 ? "−" : ""}${Math.abs(v)}°</text>`).join("");
   let ticks = "";
   for (let s = 0; s <= seconds + 0.1; s += 5) ticks += `<text x="${X(Math.min(end, s * ROWS_PER_SECOND))}" y="${H - 6}" text-anchor="${s ? (s + 5 > seconds + 0.1 ? "end" : "middle") : "start"}">${s} s</text>`;
-  return `<h3>${title}</h3><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${title} over time: the ball and the recorded gaze">${grid}${ticks}`
+  return `<h3>${axis}</h3><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${axis} over time: the ball and the recorded gaze">${grid}${ticks}`
     + `<svg x="${left}" y="${top}" width="${W - left - right}" height="${H - top - bottom}" viewBox="${left} ${top} ${W - left - right} ${H - top - bottom}">${lines(ball, gaze, axis, X, Y)}</svg></svg>`;
 }
 
@@ -137,7 +137,7 @@ async function enlarge(trial, attempt) {
   if (!$("traceDialog").open) $("traceDialog").showModal();
   const [ball, gaze] = await Promise.all([ballOf(t.trajectoryId), gazeOf(session, t, a)]);
   if (big !== now) return;
-  $("traceLarge").innerHTML = gaze ? large(ball, gaze, "x", "Left and right", "right", "left") + large(ball, gaze, "y", "Up and down", "up", "down")
+  $("traceLarge").innerHTML = gaze ? large(ball, gaze, "x") + large(ball, gaze, "y")
     + (ball ? "" : `<p class="note">The ball's path ${esc(t.trajectoryId || "")} isn't on this server, so only the gaze is shown.</p>`)
     : `<p class="note">This recording can't be drawn. The file can still be downloaded.</p>`;
 }

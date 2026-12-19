@@ -74,6 +74,10 @@
 }
 
 *, *::before, *::after { box-sizing: border-box; }
+/* Size of the whole site on computers: 0.8 looks like Chrome at 80 % (Ayush, 19 Dec 2026). Phones and tablets keep full size.
+   To change it, change only --zoom. vh and vw are divided by it, because zoom shrinks them too. */
+:root { --zoom: 1; }
+@media screen and (min-width: 681px) and (pointer: fine) { :root { --zoom: .8; zoom: var(--zoom); } }
 body { margin: 0; background: var(--page); color: var(--text); font-family: var(--font); font-size: 15px; line-height: 1.45; }
 a { color: var(--text); }
 button, input, select, textarea { font: inherit; color: inherit; }
@@ -85,8 +89,8 @@ button { cursor: pointer; }
 .num { font-variant-numeric: tabular-nums; }
 
 /* Shell */
-.page { padding: 20px; min-height: 100vh; }
-.frame { background: var(--shell); border-radius: var(--radius-frame); display: flex; flex-wrap: wrap; min-height: calc(100vh - 40px); overflow: hidden; }
+.page { padding: 20px; min-height: calc(100vh / var(--zoom)); }
+.frame { background: var(--shell); border-radius: var(--radius-frame); display: flex; flex-wrap: wrap; min-height: calc(100vh / var(--zoom) - 40px); overflow: hidden; }
 .main { flex: 999 1 560px; min-width: 0; padding: 28px 36px 40px 20px; display: flex; flex-direction: column; gap: 24px; }
 .main:focus { outline: none; }
 
@@ -261,7 +265,7 @@ dialog menu { margin: 0; padding: 0; display: flex; gap: 10px; justify-content: 
 /* Screens */
 [hidden] { display: none !important; }
 
-@media (max-width: 960px) {
+@media (max-width: 768px), (max-width: 960px) and (pointer: coarse) {
   .sidebar { flex-basis: 100%; padding: 18px; }
   .sidebar .nav-tree, .sidebar .side-label { display: none; }
   .sidebar { flex-direction: row; flex-wrap: wrap; gap: 6px; }
@@ -273,7 +277,7 @@ dialog menu { margin: 0; padding: 0; display: flex; gap: 10px; justify-content: 
   .big { font-size: 56px; }
 }
 @media (max-width: 680px) {
-  .page { padding: 0; } .frame { border-radius: 0; min-height: 100vh; }
+  .page { padding: 0; } .frame { border-radius: 0; min-height: calc(100vh / var(--zoom)); }
   .kpi { border-left: 0; padding: 12px 0; border-top: 1px solid var(--line); } .kpi:first-child { border-top: 0; }
   .grid-row { grid-template-columns: 44px repeat(6, minmax(0, 1fr)); }
   .grid-row > b { grid-row: span 2; }
@@ -343,7 +347,7 @@ select.input { appearance: none; background-image: url("data:image/svg+xml,%3Csv
 /* graphs */
 .trace svg { height: 72px; }
 .trace path, .trace-dialog path { vector-effect: non-scaling-stroke; fill: none; }
-.trace-dialog { width: min(960px, calc(100vw - 32px)); max-width: none; }
+.trace-dialog { width: min(960px, calc(100vw / var(--zoom) - 32px)); max-width: none; }
 .trace-dialog h3 { margin: 16px 0 4px; font-size: 15px; }
 .trace-dialog svg { width: 100%; height: auto; display: block; }
 .trace-dialog svg text { font-size: 13px; fill: var(--muted); }
@@ -359,7 +363,7 @@ select.input { appearance: none; background-image: url("data:image/svg+xml,%3Csv
 .tile-link:hover { border-color: var(--line-strong); }
 .sub-line { display: none; }
 
-@media (max-width: 960px) {
+@media (max-width: 768px), (max-width: 960px) and (pointer: coarse) {
   .sidebar .static { display: none; }
   .trace-dialog { padding: 20px; }
 }
@@ -414,7 +418,7 @@ select.input { appearance: none; background-image: url("data:image/svg+xml,%3Csv
   .card.flat > .field { flex: 1 1 100%; }
 }
 .list li.empty { align-items: flex-start; }
-@media (min-width: 681px) and (max-width: 1240px) {
+@media (min-width: 681px) and (max-width: 992px), (min-width: 681px) and (max-width: 1240px) and (pointer: coarse) {
   #kpis { grid-template-columns: 1fr 1fr; row-gap: 28px; }
   #kpis .kpi:nth-child(odd) { padding-left: 0; border-left: 0; }
 }
@@ -448,7 +452,7 @@ fieldset.field legend { padding: 0; margin-bottom: 8px; }
 .grid-row.one-group { grid-template-columns: 64px repeat(var(--n), minmax(0, 72px)); }
 .strip .grid-row.one-group { grid-template-columns: 44px repeat(var(--n), minmax(0, 1fr)); }
 .trace .note { display: grid; place-items: center; min-height: 72px; font-size: 13px; }
-.toast { max-width: calc(100vw - 32px); opacity: 0; visibility: hidden; transition: opacity .15s; }
+.toast { max-width: calc(100vw / var(--zoom) - 32px); opacity: 0; visibility: hidden; transition: opacity .15s; }
 .toast.show { opacity: 1; visibility: visible; }
 .toast.bad { background: var(--danger-text); color: var(--card); }
 .toast a { color: inherit; font-weight: 700; }
