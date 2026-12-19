@@ -55,15 +55,15 @@ export async function showTraces(testId, attempts) {
   const rec = await api("GET", `/api/tests/${encodeURIComponent(testId)}/session`);
   looking = false;
   if (want !== asked) return;                       // the page moved on meanwhile; the next redraw looks again
-  const waiting = !rec || rec.tests.some((t) => t.attempts.some((a) => a.outcome === "ok" && !a.file));
+  const waiting = !rec || rec.tests.some((t) => t.attempts.some((a) => a.outcome === "ok" && !a.file && !a.replaced));
   retries = attempts && waiting ? retries - 1 : 0;
   if (!rec) return;
   const files = testId + rec.tests.map((t) => recorded(t).map((a) => `${t.trial}:${a.attempt}`)).join();
   if (files === shown) return;
-  const tries = (trial) => recorded(all.find((t) => t.trial === trial) || { attempts: [] }).length, had = big && tries(big.trial);
+  const newest = (trial) => recorded(all.find((t) => t.trial === trial) || { attempts: [] }).at(-1)?.attempt || 0, had = big && newest(big.trial);
   shown = files; session = testId; all = rec.tests;
   drawCards();
-  if (big && tries(big.trial) > had) enlarge(big.trial);       // its repeat just arrived: show the new recording
+  if (big && newest(big.trial) > had) enlarge(big.trial);       // its repeat just arrived: show the new recording
 }
 
 export function hideTraces() {
@@ -124,7 +124,7 @@ function mark() {
     card.classList.toggle("now", now);
     card.classList.toggle("paused", now && live.paused);
     card.classList.toggle("added", added);
-    const tag = now ? (live.paused ? "Paused" : recorded(t).length ? "Repeating" : "Recording") : added ? "To repeat" : recorded(t).length > 1 ? `attempt ${counts(t).attempt}` : "";
+    const tag = now ? (live.paused ? "Paused" : recorded(t).length ? "Repeating" : "Recording") : added ? "To repeat" : counts(t)?.attempt > 1 ? `attempt ${counts(t).attempt}` : "";
     const el = card.querySelector(".trace-tag");
     if (el.textContent !== tag) el.textContent = tag;
     card.setAttribute("aria-label", `Enlarge the graphs of ${testWords(t)}${tag ? `, ${tag.toLowerCase()}` : ""}`);

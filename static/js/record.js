@@ -69,7 +69,7 @@ function renderSittings(rec) {
 function renderTests(rec, testId) {
   $("rTests").innerHTML = rec.tests.map((t) => {
     const f = t.final;
-    const chips = t.attempts.length ? t.attempts.map((a) => `<span class="chip ${{ ok: "ok", skipped: "skip" }[a.outcome] || ""}" title="Attempt ${a.attempt}${a.recordedOn ? `, ${a.recordedOn}` : ""}${a.segment > 1 ? `, fill-in ${a.segment - 1}` : ""}">a${a.attempt} ${esc(outcomeWord[a.outcome] || a.outcome)}</span>`).join("")
+    const chips = t.attempts.length ? t.attempts.map((a) => `<span class="chip ${{ ok: "ok", skipped: "skip" }[a.outcome] || ""}" title="Attempt ${a.attempt}${a.recordedOn ? `, ${a.recordedOn}` : ""}${a.segment > 1 ? `, fill-in ${a.segment - 1}` : ""}">a${a.attempt} ${a.replaced ? "overwritten" : esc(outcomeWord[a.outcome] || a.outcome)}</span>`).join("")
       : `<span class="note small">${t.state === "followUp" ? "recorded in a follow-up" : "not run"}</span>`;
     const counted = t.attempts.find((a) => f && a.attempt === f.attempt);
     const file = f?.file ? `<a class="link" href="/api/tests/${encodeURIComponent(testId)}/trials/${t.trial}/file?attempt=${f.attempt}">${esc(f.file)}</a>` : "—";
@@ -93,7 +93,8 @@ function sentence(line, rec) {
       return line.followUp ? `Follow-up session started${by}: ${(line.tests || []).join(", ")}${line.reason ? `. Reason: ${line.reason}` : ""}`
         : `Session started${by} as a follow-up${line.headset ? ` on ${line.headset}` : ""}`;
     case "attempt": return `${which}, attempt ${line.attempt}: ${outcomeWord[line.outcome] || line.outcome}${line.phase && line.phase !== "main" ? ` (${line.phase})` : ""}`;
-    case "file received": return `File ${line.file} received${which ? ` for ${which}` : ""}: ${line.samples ?? "?"} rows, ${line.validPercent ?? "?"} % valid${line.attempt > 1 ? `, attempt ${line.attempt}` : ""}${line.replacedAttempt ? `. It took the place of attempt ${line.replacedAttempt}` : ""}`;
+    case "file received": return `File ${line.file} received${which ? ` for ${which}` : ""}: ${line.samples ?? "?"} rows, ${line.validPercent ?? "?"} % valid${line.attempt > 1 ? `, attempt ${line.attempt}` : ""}${line.replacedAttempt ? `. It replaced attempt ${line.replacedAttempt}` : ""}`;
+    case "file not kept": return `The recording of ${which}, attempt ${line.attempt}, arrived late and was not kept: attempt ${line.newerAttempt} is newer`;
     case "reopened to fill in": return `Reopened to fill in${by}${line.headset ? ` on ${line.headset}` : ""}${line.reason ? `. Reason: ${line.reason}` : ""}${line.trials?.length ? `. Tests: ${line.trials.map((n) => { const t = rec.tests.find((x) => x.trial === n); return t ? testName(t) : n; }).join(", ")}` : ""}`;
     default: {
       if (line.event.startsWith("main run ")) {

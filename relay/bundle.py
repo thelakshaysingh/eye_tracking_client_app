@@ -1,8 +1,7 @@
 """One session as a ZIP: GET /api/tests/{testId}/download (19 Dec 2026).
 
     doctor1_P003_2026-12-19_10-15-00.zip
-      recordings/        every uploaded CSV, named as on the server: the newest attempt of each test, and the earlier
-                         ones in recordings/replaced/attempt_<N>/
+      recordings/        every CSV on the server: the newest recording of each test
       session.json       the full record, made fresh now
       tests.csv          one row per attempt
       log.csv            the session's log, for Excel

@@ -56,7 +56,7 @@ def test_everything_about_a_session_with_repeats_and_a_follow_up(client):
     d, t = test_id.split("-")[1:3]
     assert f'filename="doctor1_{pid}_{d[:4]}-{d[4:6]}-{d[6:]}_{t[:2]}-{t[2:4]}-{t[4:]}.zip"' in header
     recordings = {n for n in files if n.startswith("recordings/")}
-    assert len(recordings) == 12 and "recordings/left_sm_5.csv" in recordings and "recordings/replaced/attempt_1/left_sm_5.csv" in recordings and "recordings/left_sm_1.csv" not in recordings
+    assert len(recordings) == 11 and "recordings/left_sm_5.csv" in recordings and "recordings/left_sm_1.csv" not in recordings
     with storage.get_connection() as conn:
         for r in conn.execute("SELECT path FROM trials WHERE test_id = ?", (test_id,)).fetchall():
             assert files[f"recordings/{uploads.name_in_session(r['path'])}"] == (storage.DATA_DIR / r["path"]).read_bytes()

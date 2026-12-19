@@ -276,11 +276,11 @@ function drawControls({ active, h, status, filling, retaking, offline, stateOf }
 
   const redo = [...selected].filter((t) => stateOf(t)?.state === "recorded").length;
   const note = filling ? (!n ? "Tick tests in the grid to run them now."
-      : (fillMode() === "followup" ? "A follow-up session with only the ticked tests, linked to this one." : "New recordings go in this session's folder under the same file names. Earlier ones are kept in its replaced folder.")
-        + (redo ? ` ${plural(redo, "ticked test")} ${redo === 1 ? "is" : "are"} already recorded and will be redone.` : ""))
+      : (fillMode() === "followup" ? "A follow-up session with only the ticked tests, linked to this one." : "New recordings go in this session's folder.")
+        + (redo ? ` ${plural(redo, "ticked test")} ${redo === 1 ? "is" : "are"} already recorded: the new recording overwrites the old one.` : ""))
     : live && n ? `${plural(n, "test")} added to repeat. ${n === 1 ? "It starts" : "They start"} ticked when ${retaking ? "these repeats are" : "the run is"} finished.`
     : status === "running" ? "Pause stops this test now; Resume runs it again from its beginning. Repeat starts it over as a new attempt."
-    : status === "review" ? "A repeat takes the place of the earlier recording, under the same file name. The earlier one is kept in the replaced folder." : "";
+    : status === "review" ? "A repeat overwrites the earlier recording of that test. If it is skipped, the earlier one stays." : "";
   if ($("tNote").textContent !== note) $("tNote").textContent = note;
   show("tNote", note);
   show("tConn", !!active);

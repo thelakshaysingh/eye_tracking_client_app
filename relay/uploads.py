@@ -27,9 +27,9 @@ Where files go (doctor folders since 19 Dec 2026; file names by kind since 18 De
     The server chooses the folder: session -> participant -> doctor. The headset has no say in it.
     The session folder is when the test started (from its testId; if two tests start in the same second, the
     second gets the testId's 4-letter code added). A repeat keeps the
-    file name (Ayush, 19 Dec 2026): left_sa_3.csv is always the newest attempt, and the recording it took the place of
-    moves to replaced/attempt_<N>/left_sa_3.csv in the session folder. Attempt numbers are in session.json and the log.
-    Files saved before that keep their _a<attempt> names.
+    file name (Ayush, 19 Dec 2026): left_sa_3.csv is always the newest attempt, and it OVERWRITES the earlier
+    recording. That every attempt was made, its rows and its valid % stay in session.json and the log.
+    Files saved before that keep their _a<attempt> names until tools/discard_old_attempts.py is run.
     Files from before 18 Dec 2026 keep their names (left_t01..left_t12); the trials table holds each file's path.
     session.json in the same folder lists every test, every attempt (skips too) and the attempt that counts.
     Tests started before 2 Dec 2026 have no stored plan and keep the old names (<eye>_t<trial>.csv).
@@ -134,42 +134,32 @@ def destination(test_id: str, trial: int, attempt: int, eye_occluded: str):
     return folder / f"{tested}_t{trial}.csv"
 
 
-REPLACED = "replaced"
-
-
-def make_room(test_id: str, trial: int, attempt: int, eye_occluded: str):
-    """(where to save this attempt, the attempt it takes the place of or None). The newest attempt has the plain name.
-    The earlier recording is copied to replaced/ and its row updated BEFORE its file is overwritten, so whenever the
-    server stops, every row still points at its own recording. An upload that comes late goes to replaced/ itself."""
-    main = destination(test_id, trial, attempt, eye_occluded)
-    if folder_of(test_id) is None:
-        return main, None
-    aside = lambda n: main.parent / REPLACED / f"attempt_{n}" / main.name
-    main_path = main.relative_to(storage.DATA_DIR).as_posix()
+def earlier_recordings(test_id: str, trial: int, attempt: int) -> tuple[str | None, dict[int, str], int]:
+    """(this attempt's path if it was sent before, {earlier attempt: path}, the newest attempt that has a recording)."""
     with closing(storage.get_connection()) as conn:
         paths = {r["attempt"]: r["path"] for r in conn.execute(
             "SELECT attempt, path FROM trials WHERE test_id = ? AND trial = ?", (test_id, trial)).fetchall()}
-        if attempt in paths:                              # the same attempt sent again: the same place
-            return storage.DATA_DIR / paths[attempt], None
-        if any(n > attempt for n in paths):
-            return aside(attempt), None
-        earlier = next((n for n, path in paths.items() if path == main_path), None)
-        if earlier is not None and main.is_file():
-            kept = aside(earlier)
-            kept.parent.mkdir(parents=True, exist_ok=True)
-            temporary = kept.with_suffix(".tmp")
-            temporary.write_bytes(datafiles.read_bytes(main))
-            temporary.replace(kept)
-            conn.execute("UPDATE trials SET path = ? WHERE test_id = ? AND trial = ? AND attempt = ?",
-                         (kept.relative_to(storage.DATA_DIR).as_posix(), test_id, trial, earlier))
-            conn.commit()
-    return main, earlier
+    return paths.get(attempt), {n: p for n, p in paths.items() if n < attempt}, max(paths, default=0)
+
+
+def discard(paths: list[str], keep) -> None:
+    """Deletes recordings that a repeat replaced (paths relative to data/), except the file that now has the name."""
+    for path in (storage.DATA_DIR / p for p in paths):
+        if path == keep:
+            continue
+        try:
+            path.unlink(missing_ok=True)
+            if path.parent.parent.name == "replaced":      # 19 Dec 2026, for an hour: replaced/attempt_<N>/
+                path.parent.rmdir()
+                path.parent.parent.rmdir()
+        except OSError:                                    # a folder that isn't empty, or a file that can't be deleted
+            pass
 
 
 def name_in_session(path: str) -> str:
-    """A recording's place in its session folder: left_sm_1.csv, or replaced/attempt_1/left_sm_1.csv."""
+    """A recording's place in its session folder: left_sm_1.csv (or, for an hour on 19 Dec 2026, replaced/attempt_1/...)."""
     parts = path.split("/")
-    return "/".join(parts[-3:] if REPLACED in parts[-3:-2] else parts[-1:])
+    return "/".join(parts[-3:] if "replaced" in parts[-3:-2] else parts[-1:])
 
 
 def final_attempt(attempts: list[dict]) -> dict | None:
@@ -203,6 +193,9 @@ def tests_with_attempts(test_id: str, plan: list[dict]) -> list[dict]:
                              "phase": a.get("phase"), "outcome": a["outcome"],
                              "file": name_in_session(f["path"]) if f else None,
                              "samples": f["samples"] if f else None, "validPercent": f["valid_percent"] if f else None})
+        for a in attempts:                             # recorded, then overwritten by a later attempt
+            if a["outcome"] == "ok" and not a["file"] and any(b["file"] and b["attempt"] > a["attempt"] for b in attempts):
+                a["replaced"] = True
         final = final_attempt(attempts)
         tests.append({**item, "attempts": attempts,
                       "final": {k: final[k] for k in ("attempt", "outcome", "file", "segment", "recordedOn")} if final else None})
@@ -546,7 +539,19 @@ def create_router() -> APIRouter:
 
         participant = request.headers.get("x-participant", "")
         device_id = paired_device or request.headers.get("x-device-id", "")
-        dest, replaced = make_room(test_id, trial, attempt_no, eye)
+        percent = round(100 * valid / samples, 1)
+        reply = {"uploadId": f"{test_id}-t{trial:02d}-a{attempt_no}", "samples": samples, "validPercent": percent}
+        dest, again, earlier, opened = destination(test_id, trial, attempt_no, eye), None, {}, storage.open_segment_of(test_id)
+        if folder_of(test_id) is not None:                # a console test: a repeat overwrites the earlier recording
+            again, earlier, newest = earlier_recordings(test_id, trial, attempt_no)
+            if newest > attempt_no and not again:         # it came late: a newer one is already here. Say ok, or the headset sends it for ever
+                storage.log_event(test_id, "file not kept", {"trial": trial, "attempt": attempt_no, "samples": samples,
+                                                             "validPercent": percent, "newerAttempt": newest},
+                                  segment=opened["segment"] if opened else None)
+                write_manifest(test_id)
+                return reply
+            if again:
+                dest = storage.DATA_DIR / again
         marker = (folder_of(test_id) or dest.parent) / ".testid"          # which test this session folder belongs to
         dest.parent.mkdir(parents=True, exist_ok=True)
         if storage.inside(dest, storage.DATA_DIR / "doctors") and not marker.exists():
@@ -555,9 +560,11 @@ def create_router() -> APIRouter:
         temporary.write_bytes(stored)
         temporary.replace(dest)   # swap in at once, so a crash never leaves half a file
 
-        percent = round(100 * valid / samples, 1)
+        # If the server stops right here, the headset sends this attempt again, and the rows are put right then.
         item = plan_item(test_id, trial) or {}
         with closing(storage.get_connection()) as conn:
+            if earlier:
+                conn.execute("DELETE FROM trials WHERE test_id = ? AND trial = ? AND attempt < ?", (test_id, trial, attempt_no))
             conn.execute(
                 "INSERT OR REPLACE INTO trials (test_id, trial, attempt, participant, device_id, eye_occluded, samples,"
                 " valid_percent, bytes, path, received_at, client, test_no, kind, trajectory_id)"
@@ -567,15 +574,15 @@ def create_router() -> APIRouter:
                  dest.relative_to(storage.DATA_DIR).as_posix(), storage.now(), request.client.host if request.client else None,
                  item.get("test"), item.get("kind"), item.get("trajectoryId")))
             conn.commit()
-        opened = storage.open_segment_of(test_id)
+        discard(list(earlier.values()), keep=dest)        # files with other names (_a2, from before)
         storage.log_event(test_id, "file received", {"trial": trial, "attempt": attempt_no, "file": dest.name,
                                                      "samples": samples, "validPercent": percent,
-                                                     **({"replacedAttempt": replaced} if replaced else {})},
+                                                     **({"replacedAttempt": max(earlier)} if earlier else {})},
                           segment=opened["segment"] if opened else None)
         write_manifest(test_id)
         print(f"[upload] {test_id} trial {trial} attempt {attempt_no}: {samples} rows, {percent}% valid, "
               f"{len(stored) // 1024} KB, from {request.client.host if request.client else '?'}", flush=True)
-        return {"uploadId": f"{test_id}-t{trial:02d}-a{attempt_no}", "samples": samples, "validPercent": percent}
+        return reply
 
     def rows_to_json(rows):
         return [dict(r) for r in rows]
