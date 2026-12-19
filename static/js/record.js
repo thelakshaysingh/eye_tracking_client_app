@@ -29,6 +29,7 @@ export async function show(pid, testId) {
   renderSummary(rec, pd.tests);
   renderSittings(rec);
   renderTests(rec, testId);
+  renderTestList(rec, testId);
   renderLog(rec);
 }
 
@@ -80,6 +81,24 @@ function renderTests(rec, testId) {
       <td><div class="atts">${chips}</div></td><td>${f && f.outcome === "ok" ? `a${f.attempt}` : "—"}</td><td>${file}</td>
       <td class="num${lowRows ? " warn" : ""}">${rows ?? "—"}</td><td class="num${lowValid ? " warn" : ""}">${valid === null ? "—" : `${Math.round(valid * 10) / 10} %`}</td></tr>`;
   }).join("");
+}
+
+/** Phones: the same tests as a list, in folding groups of one eye and kind, because the table is too wide. */
+function renderTestList(rec, testId) {
+  const groups = new Map();
+  for (const t of rec.tests) {
+    const name = `${eyeWord(t.eye)}${t.kind ? `, ${t.kind}` : ""}`;
+    groups.set(name, [...(groups.get(name) || []), t]);
+  }
+  $("rTestList").innerHTML = [...groups].map(([name, tests], i) => `<details${i ? "" : " open"}><summary><strong>${esc(name)}</strong><span class="note small">${tests.filter((t) => t.final?.outcome === "ok").length} of ${tests.length}</span></summary>
+    <ul class="list">${tests.map((t) => {
+      const f = t.final, a = t.attempts.find((x) => f && x.attempt === f.attempt);
+      const low = (a?.samples ?? 1400) < 1400 || (a?.validPercent ?? 100) < 80;
+      const facts = a?.samples != null ? `${a.samples} rows${a.validPercent != null ? ` · ${Math.round(a.validPercent * 10) / 10} % valid` : ""}` : "";
+      const word = t.state === "followUp" ? "in a follow-up" : f ? `a${f.attempt} ${outcomeWord[f.outcome] || f.outcome}` : "not run";
+      return `<li><span class="who"><strong>${esc(testName(t))}</strong>${facts ? `<span class="small ${low ? "warn" : "note"}">${facts}</span>` : ""}${t.attempts.length > 1 ? `<span class="note small">${t.attempts.length} attempts</span>` : ""}</span>
+        <span class="chip ${{ ok: "ok", skipped: "skip" }[f?.outcome] || ""}">${esc(word)}</span>${f?.file ? `<a class="link strong" href="/api/tests/${encodeURIComponent(testId)}/trials/${t.trial}/file?attempt=${f.attempt}" aria-label="Download ${esc(f.file)}">CSV</a>` : ""}</li>`;
+    }).join("")}</ul></details>`).join("");
 }
 
 // The server's log lines in words. Unknown events show their name and details, so nothing is hidden.

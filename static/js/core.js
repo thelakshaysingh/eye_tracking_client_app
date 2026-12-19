@@ -201,11 +201,15 @@ export const hasSession = (h) => !!(h.testId && h.participant && h.status !== "l
 export const sessionHref = (pid, testId) => `#/p/${encodeURIComponent(pid)}/s/${encodeURIComponent(testId)}`;
 
 // ---------------- the sidebar's marked page, the back arrow and "where you are" ----------------
-/** nav: the sidebar item to mark; back: {label, href}; here: what this page is called. */
-export function setTop({ nav = "", back = null, here = "" } = {}) {
-  $("sidebar").hidden = !state.user;
+/** The sidebar, and on phones the top row and the tabs. */
+export function showNav(on) { for (const id of ["sidebar", "mTop", "tabs"]) $(id).hidden = !on; }
+/** nav: the sidebar item (and phone tab) to mark; back: {label, href}; here: what this page is called;
+ *  phoneBack: the back arrow shows on phones only. */
+export function setTop({ nav = "", back = null, here = "", phoneBack = false } = {}) {
+  showNav(!!state.user);
   for (const a of document.querySelectorAll("[data-nav]")) a.dataset.nav === nav ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
   $("crumbs").hidden = !back;
+  $("crumbs").classList.toggle("phone-only", phoneBack);
   if (back) {
     $("back").href = back.href;
     $("back").setAttribute("aria-label", `Back to ${back.label}`);
@@ -217,9 +221,11 @@ export function setTop({ nav = "", back = null, here = "" } = {}) {
 export function countPeople(pd) {
   $("navCount").textContent = pd.participants.length;
   const fill = pd.participants.filter((p) => p.to_fill).length;
-  $("navFill").hidden = !fill;
-  $("navFill").textContent = fill;
-  $("navFill").setAttribute("aria-label", `${fill} participant${fill === 1 ? "" : "s"}`);
+  for (const id of ["navFill", "tabFill"]) {
+    $(id).hidden = !fill;
+    $(id).textContent = fill;
+    $(id).setAttribute("aria-label", `${fill} participant${fill === 1 ? "" : "s"}`);
+  }
 }
 
 // ---------------- questions: the page's own dialog instead of confirm() ----------------

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>VFC Analyser</title>
 <!-- Set the theme before anything is drawn, so the page never flashes the wrong colours: the saved choice, else the system's -->
 <script>
@@ -19,6 +19,13 @@
 <link rel="preload" href="/static/fonts/inter-latin-600.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/fonts/fonts.css">
 <link rel="stylesheet" href="/static/style.css">
+<!-- The phone layout: loaded rules apply only up to 680 px wide, so computers never use them -->
+<link rel="stylesheet" href="/static/phone.css" media="(max-width: 680px)">
+<!-- Added to a phone's home screen, the site opens like an app (19 Dec 2026) -->
+<link rel="manifest" href="/static/manifest.json">
+<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="VFC Analyser">
+<meta name="theme-color" id="themeColor" media="(max-width: 680px)" content="#f3f3f3">
 <script type="module" src="/static/js/main.js"></script>
 </head>
 <body>
@@ -70,6 +77,9 @@
 </nav>
 
 <main class="main" id="main" tabindex="-1">
+<!-- ============ PHONE ONLY (phone.css, js/phone.js): the top row; the tabs and the account sheet are at the end ============ -->
+<header class="m-top" id="mTop" hidden><a class="brand" href="#/" translate="no"><svg width="30" height="30" viewBox="0 0 40 40" aria-hidden="true"><path class="mark" d="M20 2 L35 10.5 V29.5 L20 38 L5 29.5 V10.5 Z"/><circle class="hole" cx="20" cy="20" r="9"/><circle class="mark" cx="20" cy="20" r="4"/></svg>VFC Analyser</a><button class="icon-btn" type="button" id="accountBtn" aria-label="Account: theme, password, sign out"><svg width="20" height="20" aria-hidden="true"><use href="#i-person"/></svg></button></header>
+
 
 <!-- ============ SESSION RUNNING banner (every screen except that session's own; main.js checkLive) ============ -->
 <section class="banner" id="liveBanner" role="status" aria-label="Session running" hidden></section>
@@ -127,7 +137,7 @@
 <!-- ============ PARTICIPANTS LIST ============ -->
 <section data-screen="participants" hidden>
   <header class="head-row"><div class="grow"><h1 class="headline">Participants</h1><p class="sub" id="listSub">&nbsp;</p></div>
-    <a class="btn primary" href="#/new"><svg width="18" height="18" aria-hidden="true"><use href="#i-plus"/></svg>New participant</a></header>
+    <a class="btn primary" href="#/new"><svg width="18" height="18" aria-hidden="true"><use href="#i-plus"/></svg><span class="wide-word">New participant</span><span class="phone-word">New</span></a></header>
   <section class="card" aria-label="Participant list">
     <div class="toolbar">
       <label class="search" style="height: 48px"><svg width="18" height="18" aria-hidden="true"><use href="#i-search"/></svg><span class="sr">Search by name or ID</span><input type="search" id="listQ" placeholder="Search by name or ID" autocomplete="off" spellcheck="false"></label>
@@ -160,10 +170,10 @@
       <p class="hint" style="margin-top: -10px">Snellen, measured at 6 metres. Leave as “Not measured” if you don't have it yet.</p>
       <div class="field"><span id="reportsLabel">Reports (optional)</span>
         <ul class="list" id="existingFiles" hidden></ul><ul class="list" id="newFiles"></ul>
-        <label class="drop" id="drop" for="f-files"><input class="sr" type="file" id="f-files" multiple accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" aria-labelledby="reportsLabel">Drop PDF, PNG or JPG here (up to 15 MB each), or <u>choose files</u></label>
+        <label class="drop" id="drop" for="f-files"><input class="sr" type="file" id="f-files" multiple accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" aria-labelledby="reportsLabel"><span class="wide-word">Drop PDF, PNG or JPG here (up to 15 MB each), or <u>choose files</u></span><span class="phone-word"><u>Add a file or photo</u><br>PDF, PNG or JPG, up to 15 MB each</span></label>
         <span class="field-error" id="e-files" role="alert"></span></div>
       <div class="field"><label for="f-remarks">Doctor's remarks (optional)</label><textarea class="input" id="f-remarks" name="remarks" rows="5" maxlength="2000" placeholder="Wears glasses for distance; steady fixation in the practice run…"></textarea><span class="field-error" id="e-remarks"></span></div>
-      <div class="toolbar" style="justify-content: flex-end"><span class="note" id="saveStatus" aria-live="polite"></span><a class="btn" id="cancelLink" href="#/">Cancel</a><button class="btn primary" id="saveBtn" type="submit">Create participant</button></div>
+      <div class="toolbar form-actions" style="justify-content: flex-end"><span class="note" id="saveStatus" aria-live="polite"></span><a class="btn" id="cancelLink" href="#/">Cancel</a><button class="btn primary" id="saveBtn" type="submit">Create participant</button></div>
     </form>
     <aside class="card" aria-labelledby="ws" style="flex: 1 1 280px"><h2 class="h2" id="ws">What gets saved</h2>
       <div style="display: flex; align-items: center; gap: 14px"><span class="avatar" id="pvAvatar" aria-hidden="true"></span><div><strong id="pvName"></strong><br><span class="note" id="pvMeta"></span></div></div>
@@ -182,7 +192,7 @@
       <div class="kpis two"><div class="kpi"><p class="label">Right eye</p><p class="big md" id="vaR"></p></div><div class="kpi"><p class="label">Left eye</p><p class="big md" id="vaL"></p></div></div><p class="note">Snellen, measured at 6 metres</p></section>
     <section class="card" aria-labelledby="rm"><div class="card-head"><h2 class="h2" id="rm">Doctor's remarks</h2><a class="end note" id="pEditRemarks" href="#/">Edit remarks</a></div><p class="remarks" id="pRemarks"></p><p class="note" id="pUpdated"></p></section>
     <section class="card" aria-labelledby="rp"><h2 class="h2" id="rp">Reports</h2><ul class="list" id="pReports"></ul>
-      <label class="drop" id="pDrop" for="pFiles"><input class="sr" type="file" id="pFiles" multiple accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" aria-label="Add reports"><span id="pDropNote" aria-live="polite">Drop PDF, PNG or JPG here (up to 15 MB each), or <u>choose files</u></span></label></section>
+      <label class="drop" id="pDrop" for="pFiles"><input class="sr" type="file" id="pFiles" multiple accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" aria-label="Add reports"><span id="pDropNote" aria-live="polite"><span class="wide-word">Drop PDF, PNG or JPG here (up to 15 MB each), or <u>choose files</u></span><span class="phone-word"><u>Add a file or photo</u><br>PDF, PNG or JPG, up to 15 MB each</span></span></label></section>
   </div>
   <section class="card" aria-labelledby="ts">
     <div class="card-head"><h2 class="h2" id="ts">Tests</h2><span class="note" id="pTestCount"></span><div class="legend end" id="pLegend"></div></div>
@@ -196,10 +206,10 @@
     <div class="toolbar actions"><button class="btn sm" id="tDownload" type="button" hidden>Download session</button><a class="btn sm" id="tRecord" href="#/" hidden>Session record and log</a><span class="pill lg" id="statePill"></span></div></header>
   <div class="row">
     <section class="card wide" aria-labelledby="stateWord">
-      <div><h2 class="h2 lg" id="stateWord">&nbsp;</h2><p class="sub" id="finding" style="font-size: 15px"></p></div>
-      <div class="kpis" id="facts"></div>
-      <div class="grid" id="track"></div>
-      <div class="legend" id="tLegend"></div>
+      <div class="part"><div><h2 class="h2 lg" id="stateWord">&nbsp;</h2><p class="sub" id="finding" style="font-size: 15px"></p></div>
+      <div class="kpis" id="facts"></div></div>
+      <div class="part t-grid"><div class="grid" id="track"></div>
+      <div class="legend" id="tLegend"></div></div>
     </section>
     <aside class="card flat controls" aria-labelledby="controlsTitle">
       <h2 class="h2" id="controlsTitle">New test</h2>
@@ -211,11 +221,11 @@
       <div class="field" id="tHeadsetField"><label for="tHeadset">Headset</label><select class="input" id="tHeadset"></select></div>
       <fieldset class="field" id="tEyeField"><legend>Eye</legend><div class="seg" id="tEye" role="radiogroup"><label><input type="radio" name="eye" id="eye-left" value="left" checked>Left</label><label><input type="radio" name="eye" id="eye-right" value="right">Right</label><label><input type="radio" name="eye" id="eye-both" value="both">Both</label></div></fieldset>
       <p class="notice" id="tNotice" role="status" hidden></p>
-      <button class="btn lg" id="tRetake" type="button" hidden>Repeat selected</button>
+      <div class="dock" id="tDock"><button class="btn lg" id="tRetake" type="button" hidden>Repeat selected</button>
       <button class="btn primary lg" id="tMain" type="button">Start test</button>
       <button class="link-btn" id="tClear" type="button" hidden>Untick all</button>
       <div class="btn-pair" id="tPair"><button class="btn" id="tSkip" type="button">Skip test</button><button class="btn" id="tRepeat" type="button">Repeat test</button></div>
-      <button class="btn danger" id="tCancel" type="button">Cancel test…</button>
+      <button class="btn danger" id="tCancel" type="button">Cancel test…</button></div>
       <p class="note small" id="tNote" aria-live="polite"></p>
       <dl id="tConn"></dl>
     </aside>
@@ -224,6 +234,7 @@
     <div class="card-head"><h2 class="h2" id="gz">Tracking accuracy</h2><div class="legend"><span><i style="height: 3px; background: var(--gaze)"></i>Gaze</span><span><i style="height: 3px; background: var(--ball)"></i>Ball</span></div><span class="end note small">x over 20 s. Choose one to see x and y.</span></div>
     <div class="traces" id="traces"></div>
   </section>
+  <section class="card flat phone-only more" id="tMore" aria-label="More" hidden><a class="strong" id="tRecord2" href="#/">Session record and log</a><button class="btn" id="tDownload2" type="button">Download session</button></section>
 </section>
 
 <!-- ============ SESSION RECORD AND LOG (record.js) ============ -->
@@ -234,7 +245,7 @@
     <div class="kpis" id="rCounts"></div><div class="grid strip" id="rStrip"></div><div class="record-links" id="rLinks" hidden></div></section>
   <section aria-labelledby="st" style="display: flex; flex-direction: column; gap: 14px"><h2 class="h2" id="st">Sittings</h2><div class="sittings" id="rSittings"></div></section>
   <section class="card" id="rTests-card" aria-labelledby="tt"><div class="card-head"><h2 class="h2" id="tt">Tests</h2><span class="note small">The attempt that counts is the latest recorded one. Rows under 1400 or valid under 80 % are marked.</span></div>
-    <div class="table-wrap" tabindex="0" role="region" aria-label="Tests table"><table class="table" id="rTable"><thead><tr><th scope="col">Test</th><th scope="col">Kind</th><th scope="col">Trajectory</th><th scope="col">Attempts</th><th scope="col">Counts</th><th scope="col">File</th><th scope="col">Rows</th><th scope="col">Valid</th></tr></thead><tbody id="rTests"></tbody></table></div></section>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Tests table"><table class="table" id="rTable"><thead><tr><th scope="col">Test</th><th scope="col">Kind</th><th scope="col">Trajectory</th><th scope="col">Attempts</th><th scope="col">Counts</th><th scope="col">File</th><th scope="col">Rows</th><th scope="col">Valid</th></tr></thead><tbody id="rTests"></tbody></table></div><div class="phone-only" id="rTestList"></div></section>
   <section class="card" id="rLog-card" aria-labelledby="lg"><div class="card-head"><h2 class="h2" id="lg">Log</h2><span class="note">Oldest first, never edited</span></div><ol class="log" id="rLog"></ol></section>
 </section>
 
@@ -254,6 +265,18 @@
 </main>
 </div>
 </div>
+
+<!-- ============ PHONE ONLY: the tabs (with a line per open session) and the account sheet ============ -->
+<nav class="tabs" id="tabs" aria-label="Main" hidden><div id="tabLive"></div>
+  <div class="tab-row"><a href="#/" data-nav="home"><span class="tab-icon"><svg width="23" height="23" aria-hidden="true"><use href="#i-home"/></svg></span>Dashboard</a><a href="#/participants" data-nav="all"><span class="tab-icon"><svg width="23" height="23" aria-hidden="true"><use href="#i-person"/></svg></span>Participants</a><a href="#/participants?filter=fill" data-nav="fill"><span class="tab-icon"><svg width="23" height="23" aria-hidden="true"><use href="#i-plusbox"/></svg><span class="badge fill num" id="tabFill" hidden></span></span>To fill in</a><a href="#/headsets" data-nav="headsets"><span class="tab-icon"><svg width="23" height="23" aria-hidden="true"><use href="#i-headset"/></svg></span>Headsets</a></div></nav>
+<dialog id="account" aria-labelledby="acName">
+  <div class="card-head" style="align-items: center"><h2 id="acName" style="margin: 0">Account</h2><button class="btn sm end" type="button" id="acClose">Close</button></div>
+  <button class="nav-item" type="button" id="acTheme"><svg width="22" height="22" aria-hidden="true"><use id="acThemeIcon" href="#i-moon"/></svg><span id="acThemeLabel">Dark mode</span></button>
+  <a class="nav-item" href="#/password" id="acPassword"><svg width="22" height="22" aria-hidden="true"><use href="#i-key"/></svg>Change password</a>
+  <button class="nav-item" type="button" id="acInstall"><svg width="22" height="22" aria-hidden="true"><use href="#i-plusbox"/></svg>Add to home screen</button>
+  <p class="note" id="acInstallHelp" role="status" hidden></p>
+  <button class="nav-item" type="button" id="acSignOut"><svg width="22" height="22" aria-hidden="true"><use href="#i-out"/></svg>Sign out</button>
+</dialog>
 
 <!-- The enlarged gaze graphs (traces.js) -->
 <dialog class="trace-dialog" id="traceDialog" aria-labelledby="traceTitle">

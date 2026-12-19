@@ -13,11 +13,12 @@
 //   #/password         Change password (the only screen while the admin asked the doctor to choose their own)
 // The admin has a page of their own, /admin (static/admin/): signing in here as the admin goes there.
 
-import { $, api, ask, countPeople, esc, hasSession, initTheme, pauseWord, sessionHref, setHTML, setTop, signedOut, state, stopPolling, toast, whenSignedOut } from "./core.js";
+import { $, api, ask, countPeople, esc, hasSession, initTheme, pauseWord, sessionHref, setHTML, setTop, showNav, signedOut, state, stopPolling, toast, whenSignedOut } from "./core.js";
 import * as form from "./form.js";
 import * as headsets from "./headsets.js";
 import * as home from "./home.js";
 import * as list from "./participants.js";
+import { initPhone } from "./phone.js";
 import * as profile from "./profile.js";
 import * as record from "./record.js";
 import * as test from "./test.js";
@@ -37,6 +38,7 @@ const routes = [
 ];
 
 function showScreen(name) {
+  document.body.dataset.at = name;                    // phone.css: which screens have the tabs, which a button bar
   for (const section of document.querySelectorAll("[data-screen]")) section.hidden = section.dataset.screen !== name;
 }
 
@@ -46,7 +48,7 @@ let current = null;
 function route() {
   stopPolling();
   if (!state.user) { setTop(); document.title = "VFC Analyser"; showScreen("signin"); $("user").focus(); return; }
-  if (state.mustChange) { current = "password"; document.title = "VFC Analyser"; showScreen("password"); showPassword(); $("sidebar").hidden = true; return; }
+  if (state.mustChange) { current = "password"; document.title = "VFC Analyser"; showScreen("password"); showPassword(); showNav(false); return; }
   const hash = location.hash || "#/";
   for (const [pattern, name, show] of routes) {
     const m = hash.match(pattern);
@@ -192,6 +194,10 @@ async function checkLive() {
   setHTML($("liveBanner"), away.map((h) => `<div class="line"><span class="dot ${h.online ? "ring" : "off"}" aria-hidden="true"></span>
       <p><strong>${esc(h.participant)}</strong>: ${esc(liveWords(h))}${inTrial(h) ? `, trial ${h.trial} of ${h.total}` : ""} on ${esc(h.name)}${h.online ? "" : " (headset offline)"}</p>
       <a class="btn soft sm" href="${sessionHref(h.participant, h.testId)}">Return to session</a></div>`).join(""));
+  // phones: the same lines sit above the tabs, in reach of the thumb
+  document.body.style.setProperty("--lives", away.length);
+  setHTML($("tabLive"), away.map((h) => `<a class="live-line" href="${sessionHref(h.participant, h.testId)}"><span class="dot ${h.online ? "ring" : "off"}" aria-hidden="true"></span>
+      <span><strong>${esc(h.participant)}</strong> ${esc(liveWords(h))}${inTrial(h) ? `, ${h.trial} of ${h.total}` : ""}${h.online ? "" : " (offline)"}</span><strong>Return</strong></a>`).join(""));
   setHTML($("navLive"), live.map((h) => `<a class="nav-sub" href="${sessionHref(h.participant, h.testId)}"${here === sessionHref(h.participant, h.testId) ? ' aria-current="page"' : ""}>${esc(h.participant)}<span class="badge live num" style="padding: 0 8px">${inTrial(h) ? `${h.trial} / ${h.total}` : "open"}</span></a>`).join("")
     || `<span class="nav-sub none">None running</span>`);
   $("navHeadsets").textContent = `${hd.headsets.filter((h) => h.online).length} / ${hd.headsets.length}`;
@@ -208,6 +214,7 @@ window.addEventListener("hashchange", checkLive);
 
 // ---------------- start ----------------
 initTheme();
+initPhone();
 // "Skip to content" moves the focus itself: following #main would be read as an address and lead Home.
 $("skip").addEventListener("click", (e) => { e.preventDefault(); $("main").focus(); });
 // Cmd/Ctrl+K: the participant search, from any screen

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Admin console · VFC Analyser</title>
 <!-- Set the theme before anything is drawn, so the page never flashes the wrong colours: the saved choice, else the system's -->
 <script>
@@ -19,6 +19,13 @@
 <link rel="preload" href="/static/fonts/inter-latin-600.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/fonts/fonts.css">
 <link rel="stylesheet" href="/static/style.css">
+<!-- The phone layout: loaded rules apply only up to 680 px wide, so computers never use them -->
+<link rel="stylesheet" href="/static/phone.css" media="(max-width: 680px)">
+<!-- Added to a phone's home screen, the site opens like an app (19 Dec 2026) -->
+<link rel="manifest" href="/static/manifest.json">
+<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="VFC Analyser">
+<meta name="theme-color" id="themeColor" media="(max-width: 680px)" content="#f3f3f3">
 <script type="module" src="/static/admin/admin.js"></script>
 </head>
 <body>
@@ -59,6 +66,9 @@
   </div>
 </nav>
 <main class="main" id="main" tabindex="-1">
+<!-- ============ PHONE ONLY (phone.css, js/phone.js): the top row; the tabs and the account sheet are at the end ============ -->
+<header class="m-top" id="mTop" hidden><a class="brand" href="#/" translate="no"><svg width="30" height="30" viewBox="0 0 40 40" aria-hidden="true"><path class="mark" d="M20 2 L35 10.5 V29.5 L20 38 L5 29.5 V10.5 Z"/><circle class="hole" cx="20" cy="20" r="9"/><circle class="mark" cx="20" cy="20" r="4"/></svg>VFC Analyser</a><span class="pill">Admin</span><button class="icon-btn" type="button" id="accountBtn" aria-label="Account: theme, password, sign out"><svg width="20" height="20" aria-hidden="true"><use href="#i-person"/></svg></button></header>
+
 <div class="crumbs" id="crumbs" hidden>
   <a class="icon-btn" id="back" href="#/"><svg width="24" height="24" aria-hidden="true"><use href="#i-back"/></svg></a>
   <span class="note" id="crumbText"></span>
@@ -67,6 +77,17 @@
 </main>
 </div>
 </div>
+
+<!-- ============ PHONE ONLY: the tabs (with a line per open session) and the account sheet ============ -->
+<nav class="tabs" id="tabs" aria-label="Main" hidden>
+  <div class="tab-row"><a href="#/" data-nav="overview"><span class="tab-icon"><svg width="23" height="23" aria-hidden="true"><use href="#i-home"/></svg></span>Overview</a><a href="#/doctors" data-nav="doctors"><span class="tab-icon"><svg width="23" height="23" aria-hidden="true"><use href="#i-person"/></svg></span>Doctors</a><a href="#/headsets" data-nav="headsets"><span class="tab-icon"><svg width="23" height="23" aria-hidden="true"><use href="#i-headset"/></svg></span>Headsets</a><a href="#/log" data-nav="log"><span class="tab-icon"><svg width="23" height="23" aria-hidden="true"><use href="#i-pulse"/></svg></span>Log</a></div></nav>
+<dialog id="account" aria-labelledby="acName">
+  <div class="card-head" style="align-items: center"><h2 id="acName" style="margin: 0">Account</h2><button class="btn sm end" type="button" id="acClose">Close</button></div>
+  <button class="nav-item" type="button" id="acTheme"><svg width="22" height="22" aria-hidden="true"><use id="acThemeIcon" href="#i-moon"/></svg><span id="acThemeLabel">Dark mode</span></button>
+  <button class="nav-item" type="button" id="acInstall"><svg width="22" height="22" aria-hidden="true"><use href="#i-plusbox"/></svg>Add to home screen</button>
+  <p class="note" id="acInstallHelp" role="status" hidden></p>
+  <button class="nav-item" type="button" id="acSignOut"><svg width="22" height="22" aria-hidden="true"><use href="#i-out"/></svg>Sign out</button>
+</dialog>
 
 <dialog id="dlg" aria-labelledby="dlgTitle"></dialog>
 <dialog id="confirm" aria-labelledby="cTitle" aria-describedby="cText"><h2 id="cTitle">&nbsp;</h2><p id="cText"></p><menu><button class="btn" type="button" id="cNo">No</button><button class="btn danger" type="button" id="cYes">Yes</button></menu></dialog>

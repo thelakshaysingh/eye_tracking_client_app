@@ -150,6 +150,7 @@ function render() {
     retaking: active?.phase === "retake", offline: !!active && !active.online,
     current: active?.trial ? plan.find((i) => i.trial === active.trial) : null };
 
+  document.querySelector('[data-screen="test"]').dataset.state = filling ? "fill" : status;      // phone.css
   drawStatus(view);
   drawControls(view);
   drawGrid(trackHTML(eye, plan, active, status, look, !busy && (status === "review" || filling)));
@@ -214,6 +215,10 @@ function drawStatus({ active, h, status, filling, eye, total, done, ok, skipped,
   $("tDownload").hidden = !sessionId || !!active;         // not while it is open on a headset: it isn't complete yet
   if (sessionId) $("tDownload").dataset.download = sessionId;
   if (sessionId) $("tRecord").href = `${sessionHref(person.id, sessionId)}/record`;
+  $("tMore").hidden = !sessionId;                         // phones: the same two, at the end of the page
+  $("tRecord2").href = $("tRecord").href;
+  $("tDownload2").hidden = $("tDownload").hidden;
+  $("tDownload2").dataset.download = sessionId || "";
 
   const battery = h?.battery == null ? kpi("Battery", "—", "Unknown") : kpi("Battery", `${Math.round(h.battery * 100)}<small>%</small>`, h.battery < 0.3 ? "Charge soon" : "");
   const before = ["setup", "ready", "loading"].includes(status);

@@ -51,13 +51,14 @@ async function upload(files) {
   const p = current, list = [...files];
   if (!p || !list.length) return;
   let reports = null, failed = [];
+  const words = $("pDropNote").innerHTML;
   for (const [i, file] of list.entries()) {
     $("pDropNote").textContent = `Uploading ${i + 1} of ${list.length}…`;
     const res = await api("PUT", `/api/participants/${p.id}/reports/${encodeURIComponent(file.name)}`, file, { raw: true });
     if (!res || res.error) failed.push(res?.error || file.name);
     if (res?.reports) reports = res.reports;
   }
-  $("pDropNote").innerHTML = "Drop PDF, PNG or JPG here (up to 15 MB each), or <u>choose files</u>";
+  $("pDropNote").innerHTML = words;
   if (reports) renderReports(reports);
   const added = list.length - failed.length;
   if (failed.length) toast(`${added} added. ${failed.join("; ")}.`, { bad: true });

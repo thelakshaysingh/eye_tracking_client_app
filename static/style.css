@@ -517,3 +517,8 @@ fieldset.field legend { padding: 0; margin-bottom: 8px; }
   .table.full { min-width: 640px; }
   .list .log-when { flex-basis: 84px; }
 }
+
+/* ---------------- phones (19 Dec 2026): the layout itself is in phone.css, loaded up to 680 px wide ----------------
+   Here only what keeps the phone's extra pieces out of every other size. */
+.phone-only, .phone-word, .m-top, .tabs { display: none; }
+.part, .dock { display: contents; }

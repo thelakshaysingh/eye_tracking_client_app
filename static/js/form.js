@@ -39,7 +39,7 @@ export async function show(pid) {
     fill(editing);
     renderExisting(data.reports);
   } else {
-    setTop({ nav: "new" });
+    setTop({ nav: "new", back: { label: "Participants", href: "#/participants" }, phoneBack: true });
     $("formTitle").textContent = "New participant";
     $("formSub").textContent = `Saved as ${nextId}`;
     $("saveBtn").textContent = "Create participant";

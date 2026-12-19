@@ -164,7 +164,8 @@ function small(ball, gaze) {
 }
 
 function large(ball, gaze, axis) {
-  const W = 900, H = 230, left = 52, right = 12, top = 8, bottom = 26, end = lastRow(ball, gaze), seconds = end / ROWS_PER_SECOND;
+  const phone = matchMedia("(max-width: 680px)").matches;       // a narrower drawing, so its words stay readable
+  const W = phone ? 350 : 900, H = phone ? 210 : 230, left = phone ? 38 : 52, right = 12, top = 8, bottom = 26, end = lastRow(ball, gaze), seconds = end / ROWS_PER_SECOND;
   const X = (s) => left + s / end * (W - left - right), Y = (v) => top + (H - top - bottom) * (0.5 - v / RANGE / 2);
   const grid = [-20, 0, 20].map((v) => `<path class="${v ? "rule" : "zero"}" d="M${left} ${Y(v)}H${W - right}"/><text x="${left - 8}" y="${Y(v) + 4}" text-anchor="end">${v < 0 ? "−" : ""}${Math.abs(v)}°</text>`).join("");
   let ticks = "";

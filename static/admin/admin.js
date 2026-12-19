@@ -3,6 +3,7 @@
 // Screens:  #/  overview · #/doctors · #/doctors/<username> · #/headsets · #/log (?kind=Account)
 
 import { $, api, ask, avatar, esc, fmtDate, fmtToday, fmtWhen, fmtWhenInline, initTheme, kpi, pauseWord, pill, setHTML, setTop, startPolling, state, stopPolling, toast, whenSignedOut } from "../js/core.js";
+import { initPhone } from "../js/phone.js";
 
 const icon = (id) => `<svg width="18" height="18" aria-hidden="true"><use href="#${id}"/></svg>`;
 const ADD = `<button class="btn primary" type="button" data-do="add">${icon("i-plus")}Add doctor</button>`;
@@ -38,7 +39,7 @@ async function overview() {
   }).join("");
   return view(head("Overview", `${fmtToday()} · what is happening across all doctors`, ADD)
     + `<section class="card" aria-label="Numbers"><div class="kpis">${kpi("Doctors signed in", `${o.signedIn}<small> / ${o.active}</small>`, "active accounts")}${kpi("Sessions open now", o.open.length, `${plural(o.headsetsOnline, "headset")} online`)}${kpi("Sessions this week", o.thisWeek, `${o.lastWeek} last week`)}${kpi("Tests to fill in", o.toFill, "skipped or not run")}</div></section>
-    <section class="card" aria-labelledby="on"><h2 class="h2" id="on">Open now</h2>${o.open.length ? `<div class="table-wrap" tabindex="0" role="region" aria-labelledby="on"><table class="table full"><thead><tr><th scope="col">Doctor</th><th scope="col">Participant</th><th scope="col">Headset</th><th scope="col">Progress</th><th scope="col">Since</th><th scope="col"><span class="sr">Action</span></th></tr></thead><tbody>${o.open.map((h) => `<tr class="still"><td><strong>${esc(o.names[h.doctor] || "No doctor yet")}</strong></td><td class="num">${esc(h.participant)}</td><td>${esc(h.headsetName)}</td><td>${pill(h.online && h.status === "running" ? "live" : "fill", doing(h))} <span class="num">${progress(h)}</span></td><td class="num">${h.since ? esc(fmtWhen(h.since)) : "—"}</td><td><button class="btn sm danger" type="button" data-do="end" data-id="${esc(h.headset)}">End session…</button></td></tr>`).join("")}</tbody></table></div>` : `<div class="empty"><b>No session is open</b></div>`}</section>
+    <section class="card" aria-labelledby="on"><h2 class="h2" id="on">Open now</h2>${o.open.length ? `<div class="table-wrap" tabindex="0" role="region" aria-labelledby="on"><table class="table full"><thead><tr><th scope="col">Doctor</th><th scope="col">Participant</th><th scope="col">Headset</th><th scope="col">Progress</th><th scope="col">Since</th><th scope="col"><span class="sr">Action</span></th></tr></thead><tbody>${o.open.map((h) => `<tr class="still"><td><strong>${esc(o.names[h.doctor] || "No doctor yet")}</strong></td><td class="num">${esc(h.participant)}</td><td>${esc(h.headsetName)}</td><td>${pill(h.online && h.status === "running" ? "live" : "fill", doing(h))} <span class="num">${progress(h)}</span></td><td class="num" data-l="Since">${h.since ? esc(fmtWhen(h.since)) : "—"}</td><td><button class="btn sm danger" type="button" data-do="end" data-id="${esc(h.headset)}">End session…</button></td></tr>`).join("")}</tbody></table></div>` : `<div class="empty"><b>No session is open</b></div>`}</section>
     <div class="row"><section class="card flat" aria-labelledby="na"><h2 class="h2" id="na">Needs attention</h2><ul class="list">${attention || `<li class="note">Nothing right now</li>`}</ul></section>
     <section class="card flat" aria-labelledby="la"><div class="card-head"><h2 class="h2" id="la">Latest activity</h2><a class="end note" href="#/log">View all</a></div><ul class="list">${logRows(o.log)}</ul></section></div>`, { open: o.open, names: o.names });
 }
@@ -48,7 +49,7 @@ async function doctors() {
   if (!data) return null;
   const list = data.doctors;
   return view(head("Doctors", plural(list.filter((d) => d.active).length, "active account"), ADD)
-    + `<section class="card" aria-label="Doctors">${list.length ? `<div class="table-wrap" tabindex="0" role="region" aria-label="Doctors table"><table class="table full"><thead><tr><th scope="col">Doctor</th><th scope="col">Status</th><th scope="col">Last active</th><th scope="col">Participants</th><th scope="col">Sessions this week</th><th scope="col">Tests recorded</th><th scope="col">To fill in</th></tr></thead><tbody>${list.map((d) => `<tr data-go="${doctorHref(d.username)}"><td><span class="name">${face(d)}<span><a href="${doctorHref(d.username)}">${esc(d.name)}</a><br><span class="note small">${esc(d.username)}</span></span></span></td><td>${statusOf(d)}</td><td>${esc(fmtWhen(d.lastActive))}</td><td class="num">${d.participants}</td><td class="num">${d.weeks[d.weeks.length - 1]}</td><td class="num">${share(d)}</td><td class="num">${d.toFill || "—"}</td></tr>`).join("")}</tbody></table></div>`
+    + `<section class="card" aria-label="Doctors">${list.length ? `<div class="table-wrap" tabindex="0" role="region" aria-label="Doctors table"><table class="table full"><thead><tr><th scope="col">Doctor</th><th scope="col">Status</th><th scope="col">Last active</th><th scope="col">Participants</th><th scope="col">Sessions this week</th><th scope="col">Tests recorded</th><th scope="col">To fill in</th></tr></thead><tbody>${list.map((d) => `<tr data-go="${doctorHref(d.username)}"><td><span class="name">${face(d)}<span><a href="${doctorHref(d.username)}">${esc(d.name)}</a><br><span class="note small">${esc(d.username)}</span></span></span></td><td>${statusOf(d)}</td><td data-l="Last active">${esc(fmtWhen(d.lastActive))}</td><td class="num" data-l="Participants">${d.participants}</td><td class="num" data-l="Sessions this week">${d.weeks[d.weeks.length - 1]}</td><td class="num" data-l="Recorded">${share(d)}</td><td class="num" data-l="To fill in">${d.toFill || "—"}</td></tr>`).join("")}</tbody></table></div>`
       : `<div class="empty" style="display: flex"><b>No doctors yet</b><span>Each doctor signs in with their own account and sees only their own participants.</span></div>`}</section>`, { doctors: list });
 }
 
@@ -276,6 +277,7 @@ async function check() {
 }
 
 initTheme();
+initPhone();
 const me = await api("GET", "/api/me");
 if (me && me.role !== "admin") location.replace("/");
 else if (me) {
