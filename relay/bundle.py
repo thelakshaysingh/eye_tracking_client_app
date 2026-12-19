@@ -1,7 +1,8 @@
 """One session as a ZIP: GET /api/tests/{testId}/download (19 Dec 2026).
 
     doctor1_P003_2026-12-19_10-15-00.zip
-      recordings/        every uploaded CSV, repeats included, named as on the server
+      recordings/        every uploaded CSV, named as on the server: the newest attempt of each test, and the earlier
+                         ones in recordings/replaced/attempt_<N>/
       session.json       the full record, made fresh now
       tests.csv          one row per attempt
       log.csv            the session's log, for Excel
@@ -62,7 +63,7 @@ def record_of(test_id: str, trials: list[dict]) -> dict:
     info = storage.test_info(test_id)
     return {"testId": test_id, "participant": info["participant_id"], "eye": info["eye"], "started": info["started_at"],
             "ended": info["ended_at"], "outcome": info["outcome"], "note": "From before 2 Dec 2026: no plan was stored",
-            "files": [{"trial": t["trial"], "attempt": t["attempt"], "file": t["path"].rsplit("/", 1)[-1], "samples": t["samples"],
+            "files": [{"trial": t["trial"], "attempt": t["attempt"], "file": uploads.name_in_session(t["path"]), "samples": t["samples"],
                        "validPercent": t["valid_percent"]} for t in trials],
             "log": storage.events_of(test_id)}
 
@@ -79,7 +80,7 @@ def tests_table(record: dict, trials: list[dict]) -> str:
             rows.append({**base, "outcome": "recorded in a follow-up" if t["state"] == "followUp" else "not run"})
     if "tests" not in record:
         rows = [{"test": t["trial"], "eye": {"right": "left", "left": "right"}.get(t["eye_occluded"], "both"), "attempt": t["attempt"],
-                 "outcome": "ok", "file": t["path"].rsplit("/", 1)[-1], "rows": t["samples"], "valid_percent": t["valid_percent"],
+                 "outcome": "ok", "file": uploads.name_in_session(t["path"]), "rows": t["samples"], "valid_percent": t["valid_percent"],
                  "recorded_on": t["received_at"][:10]} for t in trials]
     return table(TEST_COLUMNS, rows)
 
@@ -108,7 +109,7 @@ def build(test_id: str, doctor: str) -> tuple[str, bytes]:
             record = record_of(tid, trials)
             for t in trials:
                 path = storage.DATA_DIR / t["path"]
-                name = f"{prefix}recordings/{path.name}"
+                name = f"{prefix}recordings/{uploads.name_in_session(t['path'])}"
                 if path.is_file() and storage.inside(path, home):
                     z.writestr(name, datafiles.read_bytes(path))
                 else:

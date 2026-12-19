@@ -8,8 +8,7 @@ and update their paths in data/vfc.db. Step 1 uploads (headset-made IDs such as 
 Moving participants from before doctor accounts into doctor1's folder is done by the server itself at its start
 (storage.give_old_participants).
 
-Since 18 Dec 2026 --apply would also rename older left_t01..left_t12 files to left_sm_1..left_sa_6. Ayush chose to
-leave those as they are, so don't run it for that without asking.
+A file that is already in its session folder keeps its name, whatever it is (left_t01, left_sm_1_a2, replaced/...).
 
 Files are moved, never copied or deleted. Old folders left empty are removed when possible.
 """
@@ -31,6 +30,8 @@ def main(apply: bool) -> None:
             old = storage.DATA_DIR / r["path"]
             if storage.test_info(r["test_id"]) and folder_of(r["test_id"]) is None:
                 print(f"  its participant has no doctor yet, skipped: {r['path']}")
+                continue
+            if folder_of(r["test_id"]) and storage.inside(old, folder_of(r["test_id"])):
                 continue
             new = destination(r["test_id"], r["trial"], r["attempt"], r["eye_occluded"])
             if new == old:

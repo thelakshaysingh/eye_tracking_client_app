@@ -15,7 +15,7 @@ headset is shown to its own doctor only (hub.view).
                                                   assign the participant, wait for the test room, configure, start
     POST   /api/tests/{testId}/fill {headset, trials, reason, mode}       (4 Dec 2026)
              mode "reopen":   reopen that finished session on the headset (same testId, test.configure + resume),
-                              then test.retake the chosen trials; files continue the attempt numbers (_a2 ...)
+                              then test.retake the chosen trials; attempt numbers continue, file names stay
              mode "followup": start a NEW session with only the chosen tests, linked to that one (tests.follows)
 
 Replies keep the shape the website already uses: {headsets: [...]} plus `error` (words) when something failed.

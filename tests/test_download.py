@@ -6,7 +6,7 @@ import zipfile
 
 import storage
 from conftest import doctor_sign_in
-from relay import bundle
+from relay import bundle, uploads
 from relay.sample_trial import make_csv
 from test_accounts import PDF, audit, token_of, use
 from test_relay import SHARED_TOKEN, SimHeadset, client, headset, pair, participant, wait_until  # noqa: F401
@@ -56,10 +56,10 @@ def test_everything_about_a_session_with_repeats_and_a_follow_up(client):
     d, t = test_id.split("-")[1:3]
     assert f'filename="doctor1_{pid}_{d[:4]}-{d[4:6]}-{d[6:]}_{t[:2]}-{t[2:4]}-{t[4:]}.zip"' in header
     recordings = {n for n in files if n.startswith("recordings/")}
-    assert len(recordings) == 12 and "recordings/left_sm_5_a2.csv" in recordings and "recordings/left_sm_1.csv" not in recordings
+    assert len(recordings) == 12 and "recordings/left_sm_5.csv" in recordings and "recordings/replaced/attempt_1/left_sm_5.csv" in recordings and "recordings/left_sm_1.csv" not in recordings
     with storage.get_connection() as conn:
         for r in conn.execute("SELECT path FROM trials WHERE test_id = ?", (test_id,)).fetchall():
-            assert files[f"recordings/{r['path'].rsplit('/', 1)[-1]}"] == (storage.DATA_DIR / r["path"]).read_bytes()
+            assert files[f"recordings/{uploads.name_in_session(r['path'])}"] == (storage.DATA_DIR / r["path"]).read_bytes()
     assert json.loads(files["session.json"])["testId"] == test_id
     table = rows(files["tests.csv"])
     assert len(table) == 13 and [(r["attempt"], r["counts"]) for r in table if r["test"] == "left_sm_5"] == [("1", "no"), ("2", "yes")]

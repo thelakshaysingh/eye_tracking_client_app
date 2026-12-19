@@ -161,7 +161,7 @@ function render() {
 /** The status card: a pill, a heading, one or two sentences, and four numbers. */
 function drawStatus({ active, h, status, filling, eye, total, done, ok, skipped, retaking, offline, current }) {
   const name = current ? shortWords(current) : "", again = active?.attempt > 1 ? `, attempt ${active.attempt}` : "";
-  const file = current ? `${fileLabel(current)}${active.attempt > 1 ? `_a${active.attempt}` : ""}` : "";
+  const file = current ? fileLabel(current) : "";
   const c = filling ? fill.record.completeness : null;
   const left = howLong(Math.max(1, total - done));
   let kind = "", word, title, text;
@@ -276,11 +276,11 @@ function drawControls({ active, h, status, filling, retaking, offline, stateOf }
 
   const redo = [...selected].filter((t) => stateOf(t)?.state === "recorded").length;
   const note = filling ? (!n ? "Tick tests in the grid to run them now."
-      : (fillMode() === "followup" ? "A follow-up session with only the ticked tests, linked to this one." : "New attempts go in this session's folder. Earlier files are kept.")
+      : (fillMode() === "followup" ? "A follow-up session with only the ticked tests, linked to this one." : "New recordings go in this session's folder under the same file names. Earlier ones are kept in its replaced folder.")
         + (redo ? ` ${plural(redo, "ticked test")} ${redo === 1 ? "is" : "are"} already recorded and will be redone.` : ""))
     : live && n ? `${plural(n, "test")} added to repeat. ${n === 1 ? "It starts" : "They start"} ticked when ${retaking ? "these repeats are" : "the run is"} finished.`
     : status === "running" ? "Pause stops this test now; Resume runs it again from its beginning. Repeat starts it over as a new attempt."
-    : status === "review" ? "Each repeat is saved as a new attempt (_a2). Earlier files are kept." : "";
+    : status === "review" ? "A repeat takes the place of the earlier recording, under the same file name. The earlier one is kept in the replaced folder." : "";
   if ($("tNote").textContent !== note) $("tNote").textContent = note;
   show("tNote", note);
   show("tConn", !!active);

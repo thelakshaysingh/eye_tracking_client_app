@@ -175,3 +175,27 @@ def test_the_token_is_created_once_and_reused(tmp_path, monkeypatch):
     assert len(first) >= 24
     assert uploads.upload_token() == first
     assert (tmp_path / "upload_token.txt").read_text().strip() == first
+
+
+def test_a_repeat_keeps_the_file_name_and_the_earlier_recording(client):
+    """The newest attempt has the plain name; the earlier ones move to replaced/, each row still at its own recording."""
+    doctor_sign_in(client)
+    pid, test_id = "P001", "P001-20261219-100000-abcd"
+    storage.start_test(test_id, pid, "Quest", "dev-1", "left", plan=[
+        {"trial": 1, "eye": "left", "test": 1, "kind": "smooth", "trajectoryId": "meta_smooth_1"}])
+    sent = {n: make_csv(rows=20 + n, trial=1) for n in (1, 2, 3, 4)}
+    for n in (1, 2, 4, 3):                                                  # attempt 3 arrives late
+        assert post(client, sent[n], test_id, attempt=n).status_code == 200
+    assert post(client, sent[2], test_id, attempt=2).status_code == 200     # sent again
+    folder = client.tmp / "doctors/doctor1/P001/2026-12-19_10-00-00"
+    assert (folder / "left_sm_1.csv").read_text() == sent[4]
+    assert sorted(f.relative_to(folder).as_posix() for f in folder.rglob("*.csv")) == \
+        ["left_sm_1.csv"] + [f"replaced/attempt_{n}/left_sm_1.csv" for n in (1, 2, 3)]
+    assert sorted(f.name for f in client.tmp.rglob(".testid")) == [".testid"] and (folder / ".testid").is_file()
+    for n, text in sent.items():
+        got = client.get(f"/api/tests/{test_id}/trials/1/file?attempt={n}")
+        assert got.text == text and 'filename="left_sm_1.csv"' in got.headers["content-disposition"]
+    record = client.get(f"/api/tests/{test_id}/session").json()
+    assert (record["tests"][0]["final"]["attempt"], record["tests"][0]["final"]["file"]) == (4, "left_sm_1.csv")
+    received = [(e["attempt"], e.get("replacedAttempt")) for e in record["log"] if e["event"] == "file received"]
+    assert received == [(1, None), (2, 1), (4, 2), (3, None), (2, None)]

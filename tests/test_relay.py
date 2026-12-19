@@ -395,8 +395,8 @@ def test_skipped_and_chosen_tests_are_repeated_in_the_same_session(client):
         t1, t5 = record["tests"][0], record["tests"][4]
         assert [a["outcome"] for a in t1["attempts"]] == ["skipped", "ok"]
         assert {k: t1["final"][k] for k in ("attempt", "outcome", "file", "segment")} == \
-            {"attempt": 2, "outcome": "ok", "file": "left_sm_1_a2.csv", "segment": 1}
-        assert t5["final"]["file"] == "left_sm_5_a2.csv" and t5["attempts"][0]["file"] == "left_sm_5.csv"
+            {"attempt": 2, "outcome": "ok", "file": "left_sm_1.csv", "segment": 1}
+        assert t5["final"]["file"] == "left_sm_5.csv" and t5["attempts"][0]["file"] == "replaced/attempt_1/left_sm_5.csv"
         assert [a["phase"] for a in t5["attempts"]] == ["main", "retake"]
         folder = storage.DATA_DIR / "doctors" / "doctor1" / pid
         manifest = json.loads(next(folder.glob("*/session.json")).read_text())

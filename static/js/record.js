@@ -93,7 +93,7 @@ function sentence(line, rec) {
       return line.followUp ? `Follow-up session started${by}: ${(line.tests || []).join(", ")}${line.reason ? `. Reason: ${line.reason}` : ""}`
         : `Session started${by} as a follow-up${line.headset ? ` on ${line.headset}` : ""}`;
     case "attempt": return `${which}, attempt ${line.attempt}: ${outcomeWord[line.outcome] || line.outcome}${line.phase && line.phase !== "main" ? ` (${line.phase})` : ""}`;
-    case "file received": return `File ${line.file} received${which ? ` for ${which}` : ""}: ${line.samples ?? "?"} rows, ${line.validPercent ?? "?"} % valid`;
+    case "file received": return `File ${line.file} received${which ? ` for ${which}` : ""}: ${line.samples ?? "?"} rows, ${line.validPercent ?? "?"} % valid${line.attempt > 1 ? `, attempt ${line.attempt}` : ""}${line.replacedAttempt ? `. It took the place of attempt ${line.replacedAttempt}` : ""}`;
     case "reopened to fill in": return `Reopened to fill in${by}${line.headset ? ` on ${line.headset}` : ""}${line.reason ? `. Reason: ${line.reason}` : ""}${line.trials?.length ? `. Tests: ${line.trials.map((n) => { const t = rec.tests.find((x) => x.trial === n); return t ? testName(t) : n; }).join(", ")}` : ""}`;
     default: {
       if (line.event.startsWith("main run ")) {

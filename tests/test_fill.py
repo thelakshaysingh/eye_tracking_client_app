@@ -68,7 +68,7 @@ def test_reopen_fills_skipped_tests_in_the_same_session(client):
         assert rec["completeness"]["complete"] and rec["completeness"]["toFill"] == []
         t2 = rec["tests"][1]
         assert [(a["attempt"], a["segment"], a["outcome"]) for a in t2["attempts"]] == [(1, 1, "skipped"), (2, 2, "ok")]
-        assert t2["final"]["file"] == "left_sm_2_a2.csv" and t2["final"]["segment"] == 2 and t2["final"]["recordedOn"]
+        assert t2["final"]["file"] == "left_sm_2.csv" and t2["final"]["segment"] == 2 and t2["final"]["recordedOn"]
         seg = rec["segments"]
         assert [(s["segment"], s["kind"], s["closedHow"]) for s in seg] == [(1, "main", "ended"), (2, "fill", "ended")]
         assert seg[1]["reason"] == "Participant tired" and seg[1]["openedBy"] == "doctor1" and seg[1]["requested"] == [2, 9]
@@ -80,7 +80,8 @@ def test_reopen_fills_skipped_tests_in_the_same_session(client):
 
         folder = storage.DATA_DIR / "doctors" / "doctor1" / pid
         session_dir = next(folder.iterdir())
-        assert (session_dir / "left_sm_2_a2.csv").exists() and (session_dir / "left_sa_3_a2.csv").exists()
+        assert (session_dir / "left_sm_2.csv").exists() and (session_dir / "left_sa_3.csv").exists()
+        assert not list(session_dir.glob("*_a2.csv"))
         manifest = json.loads((session_dir / "session.json").read_text())
         assert manifest["completeness"]["complete"] and len(manifest["segments"]) == 2 and manifest["log"]
 

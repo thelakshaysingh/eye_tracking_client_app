@@ -94,7 +94,7 @@ async function drawCards() {
   const old = new Map([...$("traces").children].map((c) => [c.dataset.key, c])), fresh = [];
   const focused = document.activeElement?.closest?.("#traces .trace")?.dataset.trial;
   $("traces").replaceChildren(...list.map((t) => {
-    const a = counts(t), key = `${session} ${t.trial} ${a?.file || ""}`;
+    const a = counts(t), key = `${session} ${t.trial} ${a?.attempt || ""} ${a?.file || ""}`;
     if (old.has(key)) return old.get(key);
     const card = document.createElement("button");
     card.type = "button"; card.className = "trace"; card.dataset.trial = t.trial; card.dataset.key = key;
@@ -179,7 +179,7 @@ async function enlarge(trial, attempt) {
   const a = recorded(t).find((x) => x.attempt === attempt) || counts(t);
   const now = big = { trial, attempt: a.attempt };
   $("traceTitle").textContent = testWords(t);
-  $("traceFile").textContent = a.file;
+  $("traceFile").textContent = a.file.split("/").at(-1);
   $("traceFile").href = `/api/tests/${encodeURIComponent(session)}/trials/${t.trial}/file?attempt=${a.attempt}`;
   const tries = recorded(t);
   $("traceAttempts").hidden = tries.length < 2;
