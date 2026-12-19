@@ -1,6 +1,6 @@
 # VFC Analyser on Azure for Students (free tier)
 
-Written 12 Dec 2026. The whole server (website, sign-in, headset WebSocket link, CSV uploads) runs on one small
+Written 12 Dec 2026, updated 19 Dec 2026. The whole server (website, sign-in, headset WebSocket link, CSV uploads) runs on one small
 Linux VM, and the tables live in Azure Database for PostgreSQL. Both use the 12-month free amounts of Azure for
 Students. **Made-up participant data only** until ethics and data-protection approval for a cloud server.
 
@@ -10,7 +10,19 @@ Quest Pro ──wss/https──► Caddy (HTTPS, port 443) ──► uvicorn app
                                                               └── trial CSVs, session.json, reports: /var/lib/vfc on the VM disk
 ```
 
-## Where things stand and next steps (13 Dec 2026)
+## Now (19 Dec 2026): the server in use
+
+**https://vfc.lakshaysingh.com** (VM 172.128.34.14, its own PostgreSQL server `vfc-db`) follows GitHub `main`. Log in and update it, with no session open:
+```bash
+ssh -i ~/.ssh/vfc_key_lakshay.pem lakshay@vfc.lakshaysingh.com
+```
+```bash
+cd ~/vfc && git pull && sudo bash deploy/azure/setup.sh vfc.lakshaysingh.com
+```
+Then reload the website with Cmd+Shift+R. The first VM (`vfc.ayushvishwakarma.live`, branch `azure-deploy`) did not answer on 19 Dec; the steps
+below were written for it and still describe how to set up a VM. Use `main` instead of `azure-deploy` for a new one.
+
+## The first VM: where things stood on 13 Dec 2026
 
 Done:
 - The code is on GitHub. Until the VM is switched over it follows branch `azure-deploy`; from 18 Dec 2026 `main` holds both
@@ -102,7 +114,7 @@ do not add a load balancer, Bastion, NAT gateway or App Service plan. Set a budg
 Database server → **Networking → + Add firewall rule**: name `vfc-vm`, start and end IP = the VM's public IP → Save.
 
 ### 5. Get the code onto the VM from GitHub and start it (10 min)
-The code is on the public GitHub repo, branch `azure-deploy`. Log in to the VM from Terminal on the Mac (the VM's
+The code is on the public GitHub repo, branch `main`. Log in to the VM from Terminal on the Mac (the VM's
 Azure page → **Connect** → SSH shows this command; use the .pem key you downloaded):
 ```bash
 chmod 600 ~/Downloads/vfc-vm-key.pem
@@ -112,7 +124,7 @@ ssh -i ~/Downloads/vfc-vm-key.pem andrew@vfc.ayushvishwakarma.live
 ```
 Then on the VM:
 ```bash
-git clone -b azure-deploy https://github.com/thelakshaysingh/eye_tracking_client_app.git vfc
+git clone https://github.com/thelakshaysingh/eye_tracking_client_app.git vfc
 ```
 ```bash
 cd ~/vfc && sudo bash deploy/azure/setup.sh vfc.indiasouthcentral.cloudapp.azure.com
@@ -150,7 +162,7 @@ Rows SQLite kept without a matching participant (e.g. `T-seed` for P004) are lis
 In Unity, `~/Login_Screen/Assets/Resources/RemoteConfig.json`:
 ```json
 { "enabled": true,
-  "serverUrls": ["https://vfc.indiasouthcentral.cloudapp.azure.com"],
+  "serverUrls": ["https://vfc.lakshaysingh.com"],
   "uploadToken": "<the same VFC_UPLOAD_TOKEN>",
   "timeoutSeconds": 30 }
 ```
@@ -160,13 +172,24 @@ Pair it from the website as before.
 
 ## Later
 
-- **New code:** push it to the `azure-deploy` branch, then on the VM
+- **New code:** push it to `main`, then on the VM, with no session open,
   `cd ~/vfc && git pull && sudo bash deploy/azure/setup.sh <address>` (it reinstalls and restarts).
 - **Logs:** `journalctl -u vfc -f` (server), `journalctl -u caddy -f` (HTTPS).
 - **Change the admin's sign-in:** edit `/etc/vfc.env`, then `sudo systemctl restart vfc`. An earlier admin account is disabled.
 - **Doctors:** the admin makes their accounts at `/admin`. Participants from before accounts go to `VFC_OLD_DATA_DOCTOR`
   (default `doctor1`) when that account is made; their files then move to `/var/lib/vfc/doctors/doctor1/<ID>/`.
   Back up `/var/lib/vfc` before the first start of this version: the older version can't find files after the move.
+- **Where the data is:** PostgreSQL holds the tables (accounts, participants, sessions, attempts, log, the list of files). The CSVs, session.json
+  and reports are files in `/var/lib/vfc/doctors/<username>/<ID>/` on the VM disk; they are not in PostgreSQL.
+- **A full backup by hand** (on the VM; keep both files private, they hold participant data):
+```bash
+mkdir -p -m 700 ~/vfc-backup && sudo tar czf - -C /var/lib/vfc . > ~/vfc-backup/files-$(date +%F_%H%M).tgz && sudo bash -c 'set -a; . /etc/vfc.env; pg_dump -Fc --no-owner "$DATABASE_URL"' > ~/vfc-backup/db-$(date +%F_%H%M).dump
+```
+- **Old `_a2` files:** since 19 Dec a repeat overwrites the earlier recording. Sessions from before keep both until this is run. Preview (changes nothing):
+```bash
+sudo bash -c 'set -a; . /etc/vfc.env; cd /opt/vfc && runuser -u vfc -- .venv/bin/python tools/discard_old_attempts.py'
+```
+  Make a full backup, then run the same line with `--apply` after `discard_old_attempts.py`. It deletes the earlier recordings for good.
 - **Backups:** the database is backed up by Azure (7 days). The CSVs are only on the VM disk: copy them back now
   and then with `rsync -av -e "ssh -i …" andrew@…:/var/lib/vfc/doctors data-azure/`,
   and the same for `/var/lib/vfc/uploads` and `/var/lib/vfc/reports` (files from before accounts). Keep them out of the laptop's own `data/`.
@@ -206,7 +229,7 @@ az postgres flexible-server firewall-rule create -g vfc-rg -n vfc-db-test -r vfc
   rather than create `admin/admin`.
 - `deploy/azure/requirements-azure.txt`, `deploy/azure/` (setup.sh, vfc.service, Caddyfile, vfc.env.example),
   `deploy/azure/copy_to_postgres.py`.
-- Tests: 92 pass on SQLite, and the same 92 on PostgreSQL with `DATABASE_URL` pointing at a throwaway database (and
+- Tests: 96 pass on SQLite, and the same 96 on PostgreSQL with `DATABASE_URL` pointing at a throwaway database (and
   `VFC_ADMIN_USERNAME` / `VFC_ADMIN_PASSWORD` set to admin / admin).
 - Since 18 Dec 2026 both clouds live on one branch: Azure's files in `deploy/azure/`, Cloudflare's in `deploy/cloudflare/`;
   the server and website at the repo top are shared.

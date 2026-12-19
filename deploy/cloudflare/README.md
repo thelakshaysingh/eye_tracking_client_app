@@ -7,7 +7,7 @@
 > `deploy/cloudflare/`, and set **Root directory = deploy/cloudflare** in Workers Builds. Paths like `src/entry.py`
 > below are relative to that folder.
 
-Updated 4 Dec 2026, ~19:45 IST (stage 2: the whole server on Cloudflare). Deploys happen when Ayush pushes to GitHub
+Updated 19 Dec 2026 (doctor accounts, D1, download limit); stage 2 of 4 Dec: the whole server on Cloudflare. Deploys happen when Ayush pushes to GitHub
 (Workers Builds, deploy command `uv run pywrangler deploy`). Made-up participant data only.
 
 ## 1. How it works
@@ -23,7 +23,7 @@ Browser / Quest ─https/wss─> Worker "vfc-analyser" (src/entry.py, class Defa
 - **Why one Durable Object:** the headset hub keeps live sockets and test state in memory, and the server uses SQLite
   and files. A Durable Object is a single long-lived copy with storage, so the laptop code runs unchanged.
 - **Data (src/cloud_mirror.py):** after every request, and every 2 s while a headset is connected, every new, changed or
-  deleted file under the data folder (vfc.db, uploads/, reports/, session.json…) is saved to the object's storage
+  deleted file under the data folder (vfc.db, doctors/, uploads/, reports/, session.json…) is saved to the object's storage
   (tables `vfc_files`, `vfc_file_parts`). When Cloudflare loads the object again, `restore()` writes them back.
   Files ≥ 128 KB (trial CSVs, report PDFs) are then emptied in memory; `datafiles.read_bytes()` fetches them from
   storage. Risk: if Cloudflare unloads the object in the ≤ 2 s between a headset message and the next save, that
@@ -32,8 +32,8 @@ Browser / Quest ─https/wss─> Worker "vfc-analyser" (src/entry.py, class Defa
   makes the doctors' accounts at `/admin`. The admin's user/password come from Worker secrets, applied at every start like credentials.json.
 - **Times:** Cloudflare runs on UTC; `VFC_UTC_OFFSET_MIN = "330"` (wrangler.toml [vars]) keeps dates and test IDs in
   India time (`storage.local_now()`).
-- **Code copies:** `deploy/cloudflare/build_assets.py` (run by wrangler before dev/deploy) copies app.py, accounts.py, admin.py, storage.py, datafiles.py
-  and relay/ into src/. The copies are gitignored; edit the originals.
+- **Code copies:** `deploy/cloudflare/build_assets.py` (run by wrangler before dev/deploy) copies app.py, accounts.py, admin.py, storage.py, datafiles.py,
+  db.py and relay/ into src/. The copies are gitignored; edit the originals.
 
 ## 1b. D1 (database vfc-db, binding DB)
 
@@ -67,9 +67,9 @@ the laptop addresses after it, then Tools → VR Vision → Quest: Build APK. No
 ## 4. Trying it before pushing
 
 ```bash
-cd ~/Claude/eye_tracking_client_app
+cd ~/Claude/eye_tracking_client_app/deploy/cloudflare
 uv run pywrangler dev                    # needs uv >= 0.13.4 and Node; http://localhost:8787
-.venv/bin/python -m simulator --fast --server http://localhost:8787
+cd ~/Claude/eye_tracking_client_app && .venv/bin/python -m simulator --fast --server http://localhost:8787   # in a second terminal
 ```
 
 Checked in `pywrangler dev` (4 Dec ~19:30 IST): sign-in, participants, simulator pairing over /ws, a 12-trial session with
@@ -79,7 +79,8 @@ Workers Paid plan ($5/month) is likely needed.**
 
 ## 5. Limits worth knowing
 - One object holds everything: fine for one lab (a few headsets), 10 GB storage, 128 MB memory.
-- The old D1 database binding `DB` is unused.
+- A session ZIP takes at most 15 MB of reports here (`VFC_ZIP_REPORTS_MB`); larger ones are listed in NOT-INCLUDED.txt.
+- The live data has no backup yet. After the 19 Dec version moves the files, an older version can't find them.
 - Health data on a third-party cloud: made-up data only until ethics/data-protection approval.
 - data/, .venv/ were pushed to GitHub before 4 Dec (commits 803bbf8..2ed150d). Rewriting history needs Lakshay.
 
