@@ -124,7 +124,7 @@ function mark() {
     card.classList.toggle("now", now);
     card.classList.toggle("paused", now && live.paused);
     card.classList.toggle("added", added);
-    const tag = now ? (live.paused ? "Paused" : recorded(t).length ? "Repeating now" : "Recording now") : added ? "To repeat" : recorded(t).length > 1 ? `attempt ${counts(t).attempt}` : "";
+    const tag = now ? (live.paused ? "Paused" : recorded(t).length ? "Repeating" : "Recording") : added ? "To repeat" : recorded(t).length > 1 ? `attempt ${counts(t).attempt}` : "";
     const el = card.querySelector(".trace-tag");
     if (el.textContent !== tag) el.textContent = tag;
     card.setAttribute("aria-label", `Enlarge the graphs of ${testWords(t)}${tag ? `, ${tag.toLowerCase()}` : ""}`);
