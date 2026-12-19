@@ -1,12 +1,14 @@
-// Headsets: pair a new one with the code it shows, see what each is doing, unpair.
+// Headsets: pair a new one with the code it shows, see what each is doing, rename, unpair.
 
-import { $, api, esc, headsetWords, setTop, startPolling, toast } from "./core.js";
+import { $, api, ask, esc, fmtWhenInline, hasSession, headsetWords, pill, sessionHref, setHTML, setTop, startPolling, toast } from "./core.js";
 
 let headsets = [];
+let renaming = null;         // the id in the rename box
 
 export async function show() {
-  setTop({ back: { label: "Home", href: "#/" } });
+  setTop({ nav: "headsets" });
   $("code").value = ""; $("hsName").value = ""; $("e-code").textContent = "";
+  $("code").removeAttribute("aria-invalid");
   await refresh();
   startPolling(refresh, 5000);
 }
@@ -17,21 +19,23 @@ async function refresh() {
 }
 
 function render() {
-  const online = headsets.filter((h) => h.online).length;
-  $("hsSub").textContent = `${headsets.length} paired · ${online} online`;
-  $("hsCount").textContent = headsets.length;
-  $("hsRows").innerHTML = headsets.length ? headsets.map((h) => {
-    const testing = h.online && ["running", "paused"].includes(h.status);
-    const kind = h.id.startsWith("desktop") ? "Unity editor on a Mac" : "Meta Quest Pro";
-    const battery = h.battery == null ? "battery unknown" : `battery ${Math.round(h.battery * 100)}%`;
-    return `<div class="rowcard">
-      <span class="dot${testing ? " busy" : h.online ? " on" : ""}"></span>
-      <span class="grow"><span class="name">${esc(h.name)}</span><span class="meta">${esc(headsetWords(h))} · ${kind} · ${battery}</span></span>
-      <span class="end" style="display:flex;gap:14px;align-items:center">
-        ${testing ? `<a class="link" href="#/p/${esc(h.participant)}/test">Open test</a>` : ""}
-        <button class="link neg" type="button" data-unpair="${esc(h.id)}" aria-label="Unpair ${esc(h.name)}">Unpair</button>
-      </span></div>`;
-  }).join("") : `<div class="empty"><b>No headsets paired</b>Open the app on the Quest and type the code from its login panel.</div>`;
+  const online = headsets.filter((h) => h.online).length, open = headsets.filter(hasSession).length;
+  $("hsSub").textContent = headsets.length ? `${headsets.length} paired · ${online} online${open ? ` · ${open} in a session` : ""}` : "None paired yet";
+  setHTML($("hsRows"), headsets.map((h) => {
+    const session = hasSession(h), pct = h.battery == null ? null : Math.round(h.battery * 100);
+    const kind = h.id.startsWith("desktop") ? "Unity editor on a Mac" : h.model || "Meta Quest Pro";
+    const seen = h.online ? "online now" : h.lastSeen ? `last seen ${fmtWhenInline(h.lastSeen)}` : "never connected";
+    const hint = !h.online ? `<p class="note small">${session ? "Its session stays open. It reconnects by itself." : "Turn it on and open the VFC app. It reconnects by itself."}</p>`
+      : pct != null && pct < 30 ? `<p class="warn plain" style="font-size: 14px">Charge it before the next test</p>` : "";
+    return `<article class="card"><div style="display: flex; align-items: center; gap: 12px"><span class="dot ${!h.online ? "off" : session ? "ring" : "idle"}" aria-hidden="true"></span>
+        <div style="min-width: 0"><h2 class="plain" style="font-size: 19px; overflow-wrap: anywhere">${esc(h.name)}</h2><span class="note small">${esc(kind)}${h.appVersion ? ` · app ${esc(h.appVersion)}` : ""}</span></div></div>
+      <div>${pill(!h.online ? "none" : session ? "live" : "", headsetWords(h) + (session && h.trial && ["running", "paused"].includes(h.status) ? `, trial ${h.trial} of ${h.total}` : ""))}</div>
+      <div style="display: flex; align-items: flex-end; gap: 18px"><p class="big md num">${pct == null ? "—" : `${pct}<small>%</small>`}</p>
+        <div style="flex: 1; display: flex; flex-direction: column; gap: 6px; padding-bottom: 8px"><span class="note small">Battery${pct == null ? " unknown" : ""} · ${esc(seen)}</span><span class="meter${pct != null && pct < 30 ? " low" : ""}" aria-hidden="true"><span style="width: ${pct ?? 0}%"></span></span></div></div>
+      ${hint}
+      <div class="toolbar" style="margin-top: auto; gap: 6px">${session ? `<a class="btn primary sm" href="${sessionHref(h.participant, h.testId)}">Open session</a>` : ""}
+        <button class="link-btn" type="button" data-rename="${esc(h.id)}" aria-label="Rename ${esc(h.name)}">Rename</button><button class="link-btn neg" type="button" data-unpair="${esc(h.id)}" aria-label="Unpair ${esc(h.name)}">Unpair</button></div></article>`;
+  }).join("") || `<div class="empty"><b>No headsets paired</b><span>Open the app on the Quest and type the code from its login panel above.</span></div>`);
 }
 
 // show the code as "123 456" while typing
@@ -57,9 +61,21 @@ $("pairForm").addEventListener("submit", async (e) => {
 });
 
 $("hsRows").addEventListener("click", async (e) => {
-  const id = e.target.dataset.unpair;
-  const h = headsets.find((x) => x.id === id);
-  if (!h || !confirm(`Unpair ${h.name}? It forgets this console and shows a new code; pair it again to use it.`)) return;
-  const data = await api("DELETE", `/api/headsets/${encodeURIComponent(id)}`);
+  const { rename, unpair } = e.target.dataset;
+  const h = headsets.find((x) => x.id === (rename || unpair));
+  if (!h) return;
+  if (rename) { renaming = h.id; $("rnName").value = h.name; $("rename").showModal(); $("rnName").select(); return; }
+  if (!await ask(`Unpair ${h.name}?`, "It forgets this console and shows a new code. Pair it again to use it.", "Unpair", "Keep paired")) return;
+  const data = await api("DELETE", `/api/headsets/${encodeURIComponent(h.id)}`);
   if (data) { headsets = data.headsets; render(); toast(`${h.name} unpaired`); }
+});
+
+$("rnCancel").addEventListener("click", () => $("rename").close());
+$("renameForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const name = $("rnName").value.trim();
+  if (!name) { $("rnName").focus(); return; }
+  const data = await api("PATCH", `/api/headsets/${encodeURIComponent(renaming)}`, { name });
+  $("rename").close();
+  if (data) { headsets = data.headsets; render(); toast(`Renamed to ${name}`); }
 });

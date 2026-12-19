@@ -1,5 +1,4 @@
-Source Sans 3: Copyright Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'.
-These files were packaged by Google Fonts and Fontsource (version 5.3.1).
+Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter) Inter-Italic[opsz,wght].ttf: Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

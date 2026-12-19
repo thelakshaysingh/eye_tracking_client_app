@@ -2,364 +2,252 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>VFC Analyser</title>
-<!-- Apply a saved theme before anything is drawn, so the page never flashes the wrong colours -->
-<script>try { const t = localStorage.getItem("vfc.theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}</script>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='10' fill='none' stroke='%231b6e66' stroke-width='2'/%3E%3Ccircle cx='12' cy='12' r='3.2' fill='%231b6e66'/%3E%3C/svg%3E">
-<!-- the fonts ship with the app (static/fonts/), so they work offline -->
-<link rel="preload" href="/static/fonts/source-sans-3-latin.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/static/fonts/source-serif-4-latin.woff2" as="font" type="font/woff2" crossorigin>
+<!-- Set the theme before anything is drawn, so the page never flashes the wrong colours: the saved choice, else the system's -->
+<script>
+(function () {
+  var t = null;
+  try { t = localStorage.getItem("vfc.theme"); } catch (e) {}
+  if (t !== "light" && t !== "dark") t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  document.documentElement.dataset.theme = t;
+})();
+</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cpath fill='%23555' fill-rule='evenodd' d='M20 2L35 10.5V29.5L20 38L5 29.5V10.5ZM20 11a9 9 0 1 0 0 18a9 9 0 1 0 0-18Z'/%3E%3Ccircle cx='20' cy='20' r='4' fill='%23555'/%3E%3C/svg%3E">
+<!-- the font ships with the app (static/fonts/), so it works offline -->
+<link rel="preload" href="/static/fonts/inter-latin-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/static/fonts/inter-latin-600.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/fonts/fonts.css">
 <link rel="stylesheet" href="/static/style.css">
 <script type="module" src="/static/js/main.js"></script>
 </head>
 <body>
-<a class="skip-link" href="#main">Skip to content</a>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="7" cy="7" r="3.2"/><circle cx="17" cy="7" r="3.2"/><circle cx="7" cy="17" r="3.2"/><circle cx="17" cy="17" r="3.2"/></symbol>
+    <symbol id="i-person" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="8" r="3.6"/><rect x="5" y="14.5" width="14" height="6" rx="3"/></symbol>
+    <symbol id="i-pulse" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 12h3l2.5-6 4 12 3-8 1.5 2H21"/></symbol>
+    <symbol id="i-headset" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3.5 9.5c0-1.7 1.3-3 3-3h11c1.7 0 3 1.3 3 3v4c0 1.7-1.3 3-3 3h-2.3l-1.7-2.3h-3l-1.7 2.3H6.5c-1.7 0-3-1.3-3-3z"/></symbol>
+    <symbol id="i-plusbox" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8 12h8M12 8v8"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4L6 18M18 6l1.4-1.4"/></symbol>
+    <symbol id="i-out" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 16l-4-4 4-4M6 12h10"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4-4"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M19 12H5M11 6l-6 6 6 6"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 15l6-6 6 6"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></symbol>
+  </defs>
+</svg>
+<a class="skip-link" href="#main" id="skip">Skip to content</a>
 
-<main class="page" id="main" tabindex="-1">
+<div class="page">
+<div class="frame">
 
-  <!-- ============ TOP ROW (every screen): product mark or back link, then theme and sign out ============ -->
-  <div class="top" id="top">
-    <a class="brand" id="brand" href="#/" translate="no">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10.5" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="12" cy="12" r="6.2" fill="none" stroke="currentColor" stroke-width="1.5" opacity=".45"/><circle cx="12" cy="12" r="2.6" fill="var(--accent)"/></svg>
-      <span>VFC Analyser</span>
-    </a>
-    <a class="back" id="back" href="#/" hidden>
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
-      <span id="backLabel">Home</span>
-    </a>
-    <div class="tools">
-      <button class="icon-btn" id="themeBtn" type="button" aria-label="Switch theme">
-        <svg id="themeIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"></svg>
-      </button>
-      <button class="btn small" id="signOut" type="button" hidden>Sign out</button>
-    </div>
+<!-- ============ SIDEBAR (every screen after sign-in; counts and open sessions: main.js checkLive) ============ -->
+<nav class="sidebar" id="sidebar" aria-label="Main" hidden>
+  <a class="brand" href="#/" translate="no"><svg width="38" height="38" viewBox="0 0 40 40" aria-hidden="true"><path class="mark" d="M20 2 L35 10.5 V29.5 L20 38 L5 29.5 V10.5 Z"/><circle class="hole" cx="20" cy="20" r="9"/><circle class="mark" cx="20" cy="20" r="4"/></svg>VFC Analyser</a>
+  <a class="nav-item" href="#/" data-nav="home"><svg width="22" height="22" aria-hidden="true"><use href="#i-home"/></svg>Dashboard</a>
+  <a class="nav-item" href="#/participants" data-nav="participants"><svg width="22" height="22" aria-hidden="true"><use href="#i-person"/></svg>Participants</a>
+  <div class="nav-tree">
+    <a class="nav-sub" href="#/participants" data-nav="all">All participants<span class="count num" id="navCount">0</span></a>
+    <a class="nav-sub" href="#/new" data-nav="new">Add new</a>
   </div>
+  <div class="nav-item static"><svg width="22" height="22" aria-hidden="true"><use href="#i-pulse"/></svg>Sessions</div>
+  <div class="nav-tree">
+    <div id="navLive" style="display: contents"></div>
+    <a class="nav-sub" href="#/participants?filter=fill" data-nav="fill">To fill in<span class="badge fill num" id="navFill" hidden></span></a>
+  </div>
+  <a class="nav-item" href="#/headsets" data-nav="headsets"><svg width="22" height="22" aria-hidden="true"><use href="#i-headset"/></svg>Headsets<span class="count num" id="navHeadsets"></span></a>
+  <div class="side-foot">
+    <p class="side-label">Account</p>
+    <button class="nav-item" type="button" id="themeBtn"><svg width="22" height="22" aria-hidden="true"><use id="themeIcon" href="#i-moon"/></svg><span id="themeLabel">Dark mode</span></button>
+    <button class="nav-item" type="button" id="signOut" aria-label="Sign out"><svg width="22" height="22" aria-hidden="true"><use href="#i-out"/></svg>Sign out</button>
+  </div>
+</nav>
 
-  <!-- ============ SESSION RUNNING banner (every screen after sign-in; main.js checkLive) ============ -->
-  <div class="live-banner" id="liveBanner" role="status" aria-live="polite" hidden></div>
+<main class="main" id="main" tabindex="-1">
 
-  <!-- ============ SIGN IN ============ -->
-  <section class="signin" data-screen="signin" hidden>
-    <div class="panel">
-      <div>
-        <h1>Sign in</h1>
-        <p class="sub">Run visual field tests on a paired Quest headset.</p>
-      </div>
-      <form id="signinForm" class="form" novalidate>
-        <div class="field">
-          <label for="user">Username</label>
-          <input class="input" id="user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
-        </div>
-        <div class="field">
-          <label for="pass">Password</label>
-          <input class="input" id="pass" name="password" type="password" autocomplete="current-password" required>
-        </div>
-        <p class="error" id="signinError" role="alert" hidden></p>
-        <button class="btn primary block" id="signinBtn" type="submit">Sign in</button>
-      </form>
-      <p class="meta">Demo account: admin / admin</p>
-    </div>
-  </section>
+<!-- ============ SESSION RUNNING banner (every screen except that session's own; main.js checkLive) ============ -->
+<section class="banner" id="liveBanner" role="status" aria-label="Session running" hidden></section>
 
-  <!-- ============ HOME ============ -->
-  <section data-screen="home" hidden>
-    <h1 class="greeting" id="greeting">Hello</h1>
-    <p class="sub lead" id="todayLine">&nbsp;</p>
+<!-- ============ Back arrow and where you are (each screen calls setTop) ============ -->
+<div class="crumbs" id="crumbs" hidden>
+  <a class="icon-btn" id="back" href="#/"><svg width="24" height="24" aria-hidden="true"><use href="#i-back"/></svg></a>
+  <span class="note" id="crumbText"></span>
+</div>
 
-    <div class="grid">
-      <article class="panel s6 choice">
-        <h2>New participant</h2>
-        <p class="sub">Name, gender, age, visual acuity, reports and the doctor's remarks. <span id="nextIdLine"></span></p>
-        <a class="btn primary" href="#/new">Create participant</a>
-      </article>
-      <article class="panel s6 choice">
-        <h2>Continue with existing</h2>
-        <p class="sub" id="existingLine">Find a participant by name or ID.</p>
-        <form id="homeSearch" role="search">
-          <label class="sr-only" for="homeQ">Search participants</label>
-          <input class="input" id="homeQ" type="search" placeholder="Ananya, or P001…" autocomplete="off" spellcheck="false">
-          <div class="matches" id="homeMatches" hidden></div>
-        </form>
-      </article>
+<!-- ============ SIGN IN ============ -->
+<section data-screen="signin" class="signin" hidden>
+  <form class="card" id="signinForm" novalidate>
+    <div class="brand" style="padding: 0" translate="no"><svg width="38" height="38" viewBox="0 0 40 40" aria-hidden="true"><path class="mark" d="M20 2 L35 10.5 V29.5 L20 38 L5 29.5 V10.5 Z"/><circle class="hole" cx="20" cy="20" r="9"/><circle class="mark" cx="20" cy="20" r="4"/></svg>VFC Analyser</div>
+    <div><h1 class="headline" style="font-size: 40px">Sign in</h1><p class="sub" style="font-size: 15px">Run visual field tests on a paired Quest headset.</p></div>
+    <label class="field">Username<input class="input" id="user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
+    <label class="field">Password<input class="input" id="pass" name="password" type="password" autocomplete="current-password" required></label>
+    <p class="alert" id="signinError" role="alert" hidden></p>
+    <button class="btn primary lg" id="signinBtn" type="submit">Sign in</button>
+    <p class="note small" id="demoHint" style="text-align: center" hidden>On this laptop only: demo account admin / admin</p>
+  </form>
+</section>
 
-      <div class="s12 grid" id="kpis" style="gap: var(--gap)"></div>
+<!-- ============ DASHBOARD ============ -->
+<section data-screen="home" hidden>
+  <div class="toolbar">
+    <form class="search" id="homeSearch" role="search"><svg width="20" height="20" aria-hidden="true"><use href="#i-search"/></svg><label class="sr" for="homeQ">Find a participant</label>
+      <input type="search" id="homeQ" placeholder="Find a participant by name or ID…" autocomplete="off" spellcheck="false"><kbd id="homeKey">⌘ K</kbd>
+      <div class="matches" id="homeMatches" hidden></div></form>
+    <a class="btn primary end" href="#/new"><svg width="18" height="18" aria-hidden="true"><use href="#i-plus"/></svg>New participant</a>
+  </div>
+  <header class="head-row"><div class="grow"><h1 class="headline" id="greeting">Hello</h1><p class="sub" id="todayLine">&nbsp;</p></div></header>
+  <section class="card" aria-labelledby="ov"><h2 class="h2 lg" id="ov">Overview</h2><div class="kpis" id="kpis"></div></section>
+  <div class="row">
+    <section class="card" aria-labelledby="rec"><div class="card-head"><h2 class="h2" id="rec">Recently added</h2><a class="end note" href="#/participants">View all</a></div><ul class="list" id="recent"></ul></section>
+    <section class="card" aria-labelledby="hs"><div class="card-head"><h2 class="h2" id="hs">Headsets</h2><a class="end note" href="#/headsets">Pair a headset</a></div><ul class="list" id="homeHeadsets"></ul></section>
+  </div>
+</section>
 
-      <article class="panel s8 col">
-        <div class="panel-head">
-          <h2>Recently added <span class="chip num" id="recentCount">0</span></h2>
-          <a class="link" href="#/participants">View all</a>
-        </div>
-        <div class="rows" id="recent"></div>
-      </article>
-      <article class="panel s4 col">
-        <div class="panel-head">
-          <h2>Headsets</h2>
-          <a class="link" href="#/headsets">Manage</a>
-        </div>
-        <div class="rows" id="homeHeadsets"></div>
-        <div class="foot"><a class="btn small" href="#/headsets">Pair a headset</a></div>
-      </article>
-    </div>
-  </section>
-
-  <!-- ============ PARTICIPANTS LIST ============ -->
-  <section data-screen="participants" hidden>
-    <div class="title-row">
-      <div><h1>Participants</h1><p class="sub" id="listSub">&nbsp;</p></div>
-      <div class="actions"><a class="btn primary" href="#/new">New participant</a></div>
-    </div>
+<!-- ============ PARTICIPANTS LIST ============ -->
+<section data-screen="participants" hidden>
+  <header class="head-row"><div class="grow"><h1 class="headline">Participants</h1><p class="sub" id="listSub">&nbsp;</p></div>
+    <a class="btn primary" href="#/new"><svg width="18" height="18" aria-hidden="true"><use href="#i-plus"/></svg>New participant</a></header>
+  <section class="card" aria-label="Participant list">
     <div class="toolbar">
-      <label class="sr-only" for="listQ">Search participants</label>
-      <input class="input" id="listQ" type="search" placeholder="Search by name or ID…" autocomplete="off" spellcheck="false">
-      <span class="meta" id="listCount"></span>
-    </div>
-    <article class="panel">
-      <div class="table-wrap">
-        <table class="table">
-          <thead><tr>
-            <th scope="col">Name</th><th scope="col">ID</th><th scope="col" class="num">Age</th><th scope="col">Gender</th>
-            <th scope="col">Visual acuity</th><th scope="col" class="num">Tests</th><th scope="col" class="num">Registered</th>
-            <th scope="col"><span class="sr-only">Open</span></th>
-          </tr></thead>
-          <tbody id="listRows"></tbody>
-        </table>
+      <label class="search" style="height: 48px"><svg width="18" height="18" aria-hidden="true"><use href="#i-search"/></svg><span class="sr">Search by name or ID</span><input type="search" id="listQ" placeholder="Search by name or ID" autocomplete="off" spellcheck="false"></label>
+      <div class="seg" id="listFilter" role="radiogroup" aria-label="Show">
+        <label><input type="radio" name="flt" value="all" checked>All</label><label><input type="radio" name="flt" value="fill">To fill in</label><label><input type="radio" name="flt" value="none">No tests</label>
       </div>
-      <div class="empty" id="listEmpty" hidden></div>
-    </article>
+      <span class="end note num" id="listCount" aria-live="polite"></span>
+    </div>
+    <div class="table-wrap"><table class="table">
+      <thead><tr><th scope="col" style="width: 22%">Name</th><th class="wide-only" scope="col">ID</th><th class="wide-only" scope="col">Age</th><th class="wide-only" scope="col">Gender</th><th class="wide-only" scope="col">Visual acuity</th><th scope="col">Tests</th><th scope="col">Status</th><th class="wide-only" scope="col">Registered</th></tr></thead>
+      <tbody id="listRows"></tbody></table></div>
+    <div class="empty" id="listEmpty" hidden></div>
   </section>
+</section>
 
-  <!-- ============ NEW / EDIT PARTICIPANT (one form for both) ============ -->
-  <section data-screen="form" hidden>
-    <div class="title-row">
-      <div><h1 id="formTitle">New participant</h1><p class="sub" id="formSub">&nbsp;</p></div>
-    </div>
-    <div class="grid" style="align-items: start">
-      <form class="panel s8 form" id="pForm" novalidate>
-        <div class="field">
-          <label for="f-name">Full name</label>
-          <input class="input" id="f-name" name="name" maxlength="80" autocomplete="off" spellcheck="false" aria-describedby="e-name">
-          <p class="field-error" id="e-name"></p>
-        </div>
-        <fieldset class="field">
-          <legend>Gender</legend>
-          <div class="seg" id="f-gender" role="radiogroup" aria-describedby="e-gender"></div>
-          <p class="field-error" id="e-gender"></p>
-        </fieldset>
-        <div class="field">
-          <label for="f-age">Age</label>
-          <div class="with-unit"><input class="input num" id="f-age" name="age" type="number" inputmode="numeric" min="1" max="120" aria-describedby="e-age"><span>years</span></div>
-          <p class="field-error" id="e-age"></p>
-        </div>
-        <fieldset class="field">
-          <legend>Visual acuity</legend>
-          <div class="pair">
-            <div><label for="f-va_right">Right eye</label><select class="input" id="f-va_right" name="va_right"></select></div>
-            <div><label for="f-va_left">Left eye</label><select class="input" id="f-va_left" name="va_left"></select></div>
-          </div>
-          <p class="hint">Snellen, measured at 6 metres. Leave as “Not measured” if you don't have it yet.</p>
-          <p class="field-error" id="e-va_right"></p><p class="field-error" id="e-va_left"></p>
-        </fieldset>
-        <div class="field">
-          <span class="label" id="reportsLabel">Reports <span class="opt">optional</span></span>
-          <ul class="files" id="existingFiles" hidden></ul>
-          <label class="drop" id="drop" for="f-files">
-            <input class="sr-only" type="file" id="f-files" multiple accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" aria-labelledby="reportsLabel">
-            <b>Add reports</b>
-            <span class="meta">PDF, PNG or JPG, up to 15 MB each. You can also drop files here.</span>
-          </label>
-          <ul class="files" id="newFiles"></ul>
-          <p class="field-error" id="e-files"></p>
-        </div>
-        <div class="field">
-          <label for="f-remarks">Doctor's remarks <span class="opt">optional</span></label>
-          <textarea class="input" id="f-remarks" name="remarks" rows="5" maxlength="2000" placeholder="Wears glasses for distance; steady fixation in the practice run…"></textarea>
-          <p class="field-error" id="e-remarks"></p>
-        </div>
-        <div class="actions-row">
-          <button class="btn primary" id="saveBtn" type="submit">Create participant</button>
-          <a class="btn" id="cancelLink" href="#/">Cancel</a>
-          <span class="meta" id="saveStatus" aria-live="polite"></span>
-        </div>
-      </form>
+<!-- ============ NEW / EDIT PARTICIPANT (one form for both) ============ -->
+<section data-screen="form" hidden>
+  <header><h1 class="headline" id="formTitle">New participant</h1><p class="sub" id="formSub">&nbsp;</p></header>
+  <div class="row" style="align-items: flex-start">
+    <form class="card wide" id="pForm" novalidate style="gap: 22px">
+      <div class="field"><label for="f-name">Full name</label><input class="input" id="f-name" name="name" maxlength="80" autocomplete="off" spellcheck="false" aria-describedby="e-name"><span class="field-error" id="e-name"></span></div>
+      <div class="row" style="gap: 20px">
+        <fieldset class="field"><legend>Gender</legend><div class="seg wrap" id="f-gender" role="radiogroup" aria-describedby="e-gender"></div><span class="field-error" id="e-gender"></span></fieldset>
+        <div class="field"><label for="f-age">Age in years</label><input class="input num" id="f-age" name="age" type="number" inputmode="numeric" min="1" max="120" aria-describedby="e-age"><span class="field-error" id="e-age"></span></div>
+      </div>
+      <div class="row" style="gap: 20px">
+        <div class="field"><label for="f-va_right">Visual acuity, right eye</label><select class="input" id="f-va_right" name="va_right"></select><span class="field-error" id="e-va_right"></span></div>
+        <div class="field"><label for="f-va_left">Visual acuity, left eye</label><select class="input" id="f-va_left" name="va_left"></select><span class="field-error" id="e-va_left"></span></div>
+      </div>
+      <p class="hint" style="margin-top: -10px">Snellen, measured at 6 metres. Leave as “Not measured” if you don't have it yet.</p>
+      <div class="field"><span id="reportsLabel">Reports (optional)</span>
+        <ul class="list" id="existingFiles" hidden></ul><ul class="list" id="newFiles"></ul>
+        <label class="drop" id="drop" for="f-files"><input class="sr" type="file" id="f-files" multiple accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" aria-labelledby="reportsLabel">Drop PDF, PNG or JPG here (up to 15 MB each), or <u>choose files</u></label>
+        <span class="field-error" id="e-files" role="alert"></span></div>
+      <div class="field"><label for="f-remarks">Doctor's remarks (optional)</label><textarea class="input" id="f-remarks" name="remarks" rows="5" maxlength="2000" placeholder="Wears glasses for distance; steady fixation in the practice run…"></textarea><span class="field-error" id="e-remarks"></span></div>
+      <div class="toolbar" style="justify-content: flex-end"><span class="note" id="saveStatus" aria-live="polite"></span><a class="btn" id="cancelLink" href="#/">Cancel</a><button class="btn primary" id="saveBtn" type="submit">Create participant</button></div>
+    </form>
+    <aside class="card" aria-labelledby="ws" style="flex: 1 1 280px"><h2 class="h2" id="ws">What gets saved</h2>
+      <div style="display: flex; align-items: center; gap: 14px"><span class="avatar" id="pvAvatar" aria-hidden="true"></span><div><strong id="pvName"></strong><br><span class="note" id="pvMeta"></span></div></div>
+      <dl class="facts-list" id="preview"></dl>
+      <p class="promise">The headset only ever receives the ID, never the name.</p></aside>
+  </div>
+</section>
 
-      <aside class="panel s4" style="position: sticky; top: 24px">
-        <h2>What gets saved</h2>
-        <div class="rows" id="preview" style="margin-top: 12px"></div>
-        <p class="meta" style="margin-top: 12px">Saved as one row in data/participants.csv. Reports go to data/reports/<span id="previewId">P000</span>/. The headset only ever receives the ID, never the name.</p>
-      </aside>
-    </div>
+<!-- ============ PARTICIPANT PROFILE ============ -->
+<section data-screen="profile" hidden>
+  <header class="head-row" style="align-items: center"><span class="avatar xl" id="pAvatar" aria-hidden="true"></span>
+    <div class="grow"><h1 class="headline" id="pName">&nbsp;</h1><p class="sub" id="pSub">&nbsp;</p></div>
+    <div class="toolbar actions"><a class="btn" id="pEdit" href="#/">Edit profile</a><a class="btn primary" id="pStart" href="#/">Start test</a></div></header>
+  <div class="row">
+    <section class="card" aria-labelledby="va"><h2 class="h2" id="va">Visual acuity</h2>
+      <div class="kpis two"><div class="kpi"><p class="label">Right eye</p><p class="big md" id="vaR"></p></div><div class="kpi"><p class="label">Left eye</p><p class="big md" id="vaL"></p></div></div><p class="note">Snellen, measured at 6 metres</p></section>
+    <section class="card" aria-labelledby="rm"><div class="card-head"><h2 class="h2" id="rm">Doctor's remarks</h2><a class="end note" id="pEditRemarks" href="#/">Edit remarks</a></div><p class="remarks" id="pRemarks"></p><p class="note" id="pUpdated"></p></section>
+    <section class="card" aria-labelledby="rp"><h2 class="h2" id="rp">Reports</h2><ul class="list" id="pReports"></ul>
+      <label class="drop" id="pDrop" for="pFiles"><input class="sr" type="file" id="pFiles" multiple accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" aria-label="Add reports"><span id="pDropNote" aria-live="polite">Drop PDF, PNG or JPG here (up to 15 MB each), or <u>choose files</u></span></label></section>
+  </div>
+  <section class="card" aria-labelledby="ts">
+    <div class="card-head"><h2 class="h2" id="ts">Tests</h2><span class="note" id="pTestCount"></span><div class="legend end" id="pLegend"></div></div>
+    <div id="pTests" style="display: flex; flex-direction: column; gap: 14px"></div>
   </section>
+</section>
 
-  <!-- ============ PARTICIPANT PROFILE ============ -->
-  <section data-screen="profile" hidden>
-    <div class="title-row">
-      <div class="who"><span class="avatar big" id="pAvatar"></span><div><h1 id="pName">&nbsp;</h1><p class="sub" id="pSub">&nbsp;</p></div></div>
-      <div class="actions"><a class="btn" id="pEdit" href="#/">Edit profile</a><a class="btn primary" id="pStart" href="#/">Start test</a></div>
-    </div>
-    <div class="grid">
-      <article class="panel s4 col">
-        <h2>Visual acuity</h2>
-        <div class="acuity">
-          <div><span class="meta">Right eye</span><b id="vaR"></b></div>
-          <div><span class="meta">Left eye</span><b id="vaL"></b></div>
-        </div>
-        <div class="foot"><span class="meta">Snellen, measured at 6 metres</span></div>
-      </article>
-      <article class="panel s8 col">
-        <h2>Doctor's remarks</h2>
-        <p class="remarks" id="pRemarks"></p>
-        <div class="foot"><span class="meta" id="pUpdated"></span><a class="link" id="pEditRemarks" href="#/">Edit remarks</a></div>
-      </article>
-      <article class="panel s4 col">
-        <div class="panel-head"><h2>Reports <span class="chip num" id="pReportCount">0</span></h2></div>
-        <ul class="files" id="pReports"></ul>
-        <label class="drop fill" id="pDrop" for="pFiles">
-          <input class="sr-only" type="file" id="pFiles" multiple accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg">
-          <b>Add reports</b>
-          <span class="meta" id="pDropNote">Choose files, or drop them here. PDF, PNG or JPG, up to 15 MB each.</span>
-        </label>
-      </article>
-      <article class="panel s8 col">
-        <div class="panel-head"><h2>Tests <span class="chip num" id="pTestCount">0</span></h2><span class="meta">Newest first</span></div>
-        <div class="rows" id="pTests"></div>
-      </article>
-    </div>
+<!-- ============ SESSION PAGE: new test, live, review, fill-in (test.js) ============ -->
+<section data-screen="test" hidden>
+  <header class="head-row"><div class="grow"><h1 class="headline" id="tName">&nbsp;</h1><p class="sub" id="tSub">&nbsp;</p></div>
+    <div class="toolbar actions"><a class="btn sm" id="tRecord" href="#/" hidden>Session record and log</a><span class="pill lg" id="statePill"></span></div></header>
+  <div class="row">
+    <section class="card wide" aria-labelledby="stateWord">
+      <div><h2 class="h2 lg" id="stateWord">&nbsp;</h2><p class="sub" id="finding" style="font-size: 15px"></p></div>
+      <div class="kpis" id="facts"></div>
+      <div class="grid" id="track"></div>
+      <div class="legend" id="tLegend"></div>
+    </section>
+    <aside class="card flat controls" aria-labelledby="controlsTitle">
+      <h2 class="h2" id="controlsTitle">New test</h2>
+      <div id="tFill" hidden style="display: flex; flex-direction: column; gap: 14px">
+        <fieldset class="field"><legend>Save in</legend><div class="seg" id="tFillMode" role="radiogroup"><label><input type="radio" name="fillmode" id="fm-reopen" value="reopen" checked>This session</label><label><input type="radio" name="fillmode" id="fm-followup" value="followup">New session</label></div></fieldset>
+        <div class="field"><label for="tReason">Reason</label><select class="input" id="tReason"><option value="">Choose a reason</option><option>Participant tired</option><option>Technical problem</option><option>Ran out of time</option><option value="other">Other</option></select>
+          <input class="input" id="tReasonOther" maxlength="200" autocomplete="off" placeholder="Say why" aria-label="Say why" hidden></div>
+      </div>
+      <div class="field" id="tHeadsetField"><label for="tHeadset">Headset</label><select class="input" id="tHeadset"></select></div>
+      <fieldset class="field" id="tEyeField"><legend>Eye</legend><div class="seg" id="tEye" role="radiogroup"><label><input type="radio" name="eye" id="eye-left" value="left" checked>Left</label><label><input type="radio" name="eye" id="eye-right" value="right">Right</label><label><input type="radio" name="eye" id="eye-both" value="both">Both</label></div></fieldset>
+      <p class="notice" id="tNotice" role="status" hidden></p>
+      <button class="btn lg" id="tRetake" type="button" hidden>Repeat selected</button>
+      <button class="btn primary lg" id="tMain" type="button">Start test</button>
+      <button class="link-btn" id="tClear" type="button" hidden>Untick all</button>
+      <div class="btn-pair" id="tPair"><button class="btn" id="tSkip" type="button">Skip test</button><button class="btn" id="tRepeat" type="button">Repeat test</button></div>
+      <button class="btn danger" id="tCancel" type="button">Cancel test…</button>
+      <p class="note small" id="tNote" aria-live="polite"></p>
+      <dl id="tConn"></dl>
+    </aside>
+  </div>
+  <section class="card" id="tracesPanel" aria-labelledby="gz" hidden>
+    <div class="card-head"><h2 class="h2" id="gz">Gaze and ball</h2><div class="legend"><span><i style="height: 3px; background: var(--gaze)"></i>Gaze</span><span><i style="height: 3px; background: var(--ball)"></i>Ball</span></div><span class="end note small">Left and right, 20 s. Choose one to enlarge.</span></div>
+    <div class="traces" id="traces"></div>
   </section>
+</section>
 
-  <!-- ============ RUN TEST ============ -->
-  <section data-screen="test" hidden>
-    <div class="title-row">
-      <div class="who"><span class="avatar big" id="tAvatar"></span><div><h1 id="tName">&nbsp;</h1><p class="sub" id="tSub">&nbsp;</p></div></div>
-    </div>
-    <div class="grid">
-      <article class="panel s8 col">
-        <div class="state-lead"><span class="state" id="stateWord">&nbsp;</span><span class="pill" id="statePill"></span></div>
-        <p class="finding" id="finding"></p>
-        <dl class="facts" id="facts"></dl>
-        <div class="track" id="track"></div>
-        <div class="foot"><span class="meta num" id="tSummary"></span><a class="link" id="tHistory" href="#/">Earlier tests</a></div>
-      </article>
-      <article class="panel s4 controls" aria-labelledby="controlsTitle">
-        <h2 id="controlsTitle">Test</h2>
-        <div class="field">
-          <label for="tHeadset">Headset</label>
-          <select class="input" id="tHeadset"></select>
-        </div>
-        <fieldset class="field">
-          <legend>Eye</legend>
-          <div class="seg" id="tEye" role="radiogroup">
-            <input type="radio" name="eye" id="eye-left" value="left" checked><label for="eye-left">Left</label>
-            <input type="radio" name="eye" id="eye-right" value="right"><label for="eye-right">Right</label>
-            <input type="radio" name="eye" id="eye-both" value="both"><label for="eye-both">Both</label>
-          </div>
-        </fieldset>
-        <div id="tFill" hidden>
-          <fieldset class="field">
-            <legend>Fill in as</legend>
-            <div class="seg" id="tFillMode" role="radiogroup">
-              <input type="radio" name="fillmode" id="fm-reopen" value="reopen" checked><label for="fm-reopen">Same session</label>
-              <input type="radio" name="fillmode" id="fm-followup" value="followup"><label for="fm-followup">New session</label>
-            </div>
-          </fieldset>
-          <div class="field">
-            <label for="tReason">Reason</label>
-            <select class="input" id="tReason">
-              <option value="">Choose a reason</option>
-              <option>Participant tired</option>
-              <option>Technical problem</option>
-              <option>Ran out of time</option>
-              <option value="other">Other</option>
-            </select>
-            <input class="input" id="tReasonOther" maxlength="200" autocomplete="off" placeholder="Say why" hidden style="margin-top: 8px">
-          </div>
-        </div>
-        <button class="btn primary block" id="tMain" type="button">Start test</button>
-        <button class="btn block" id="tRetake" type="button" hidden>Repeat selected</button>
-        <div class="row2">
-          <button class="btn" id="tSkip" type="button">Skip test</button>
-          <button class="btn" id="tRepeat" type="button">Repeat test</button>
-        </div>
-        <button class="btn danger block" id="tCancel" type="button">Cancel test</button>
-        <p class="meta" id="tNote" aria-live="polite"></p>
-      </article>
-      <article class="panel s12" id="tracesPanel" hidden>
-        <div class="panel-head"><h2>Gaze and ball</h2><span class="trace-key"><span><i class="k-ball"></i>Ball</span><span><i class="k-gaze"></i>Recorded gaze</span></span></div>
-        <p class="meta">Left/right position over 20 seconds. Choose a test to enlarge it and see up/down too.</p>
-        <div class="traces" id="traces"></div>
-      </article>
-    </div>
-    <dialog class="trace-dialog" id="traceDialog" aria-labelledby="traceTitle">
-      <div class="panel-head"><h2 id="traceTitle">&nbsp;</h2><button class="btn" id="traceClose" type="button">Close</button></div>
-      <div class="trace-bar"><div class="trace-tries" id="traceAttempts" hidden></div><span class="trace-key"><span><i class="k-ball"></i>Ball</span><span><i class="k-gaze"></i>Recorded gaze</span></span><a class="link" id="traceFile" href="#/">&nbsp;</a></div>
-      <div id="traceLarge"></div>
-    </dialog>
-  </section>
+<!-- ============ SESSION RECORD AND LOG (record.js) ============ -->
+<section data-screen="record" hidden>
+  <header class="head-row"><div class="grow"><h1 class="headline" id="rName">&nbsp;</h1><p class="sub" id="rSub">&nbsp;</p></div>
+    <div class="toolbar actions"><a class="btn" id="rJson" href="#/">Download session.json</a><a class="btn primary" id="rGrid" href="#/">Open test grid</a></div></header>
+  <section class="card" aria-labelledby="hc"><div class="card-head" style="align-items: center"><h2 class="h2" id="hc">How complete</h2><span id="rState"></span></div>
+    <div class="kpis" id="rCounts"></div><div class="grid strip" id="rStrip"></div><div class="record-links" id="rLinks" hidden></div></section>
+  <section aria-labelledby="st" style="display: flex; flex-direction: column; gap: 14px"><h2 class="h2" id="st">Sittings</h2><div class="sittings" id="rSittings"></div></section>
+  <section class="card" id="rTests-card" aria-labelledby="tt"><div class="card-head"><h2 class="h2" id="tt">Tests</h2><span class="note small">The attempt that counts is the latest recorded one. Rows under 1400 or valid under 80 % are marked.</span></div>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Tests table"><table class="table" id="rTable"><thead><tr><th scope="col">Test</th><th scope="col">Kind</th><th scope="col">Trajectory</th><th scope="col">Attempts</th><th scope="col">Counts</th><th scope="col">File</th><th scope="col">Rows</th><th scope="col">Valid</th></tr></thead><tbody id="rTests"></tbody></table></div></section>
+  <section class="card" id="rLog-card" aria-labelledby="lg"><div class="card-head"><h2 class="h2" id="lg">Log</h2><span class="note">Oldest first, never edited</span></div><ol class="log" id="rLog"></ol></section>
+</section>
 
-  <!-- ============ SESSION RECORD AND LOG (18 Dec 2026, static/js/record.js) ============ -->
-  <section data-screen="record" hidden>
-    <div class="title-row">
-      <div class="who"><span class="avatar big" id="rAvatar"></span><div><h1 id="rName">&nbsp;</h1><p class="sub" id="rSub">&nbsp;</p></div></div>
-      <div class="actions"><a class="btn" id="rJson" href="#/">Download session.json</a><a class="btn primary" id="rGrid" href="#/">Open test grid</a></div>
-    </div>
-    <div class="grid">
-      <article class="panel s8 col">
-        <div class="panel-head"><h2>How complete</h2><span id="rState"></span></div>
-        <dl class="facts" id="rCounts"></dl>
-        <div class="strip-wrap" id="rStrip"></div>
-        <div class="record-links" id="rLinks" hidden></div>
-      </article>
-      <article class="panel s4 col">
-        <div class="panel-head"><h2>Sittings <span class="chip num" id="rSittingCount">0</span></h2></div>
-        <div class="rows" id="rSittings"></div>
-      </article>
-      <article class="panel s12">
-        <div class="panel-head"><h2>Tests</h2><span class="meta">The attempt that counts is the latest recorded one</span></div>
-        <div class="table-scroll">
-          <table class="table record-table">
-            <thead><tr><th>Test</th><th>Kind</th><th>Trajectory</th><th>Attempts</th><th>Counts</th><th>File</th><th class="num">Rows</th><th class="num">Valid</th></tr></thead>
-            <tbody id="rTests"></tbody>
-          </table>
-        </div>
-      </article>
-      <article class="panel s12">
-        <div class="panel-head"><h2>Log <span class="chip num" id="rLogCount">0</span></h2><span class="meta">Oldest first. Never edited.</span></div>
-        <ol class="log" id="rLog"></ol>
-      </article>
-    </div>
-  </section>
-
-  <!-- ============ HEADSETS ============ -->
-  <section data-screen="headsets" hidden>
-    <div class="title-row">
-      <div><h1>Headsets</h1><p class="sub" id="hsSub">&nbsp;</p></div>
-    </div>
-    <div class="grid" style="align-items: start">
-      <article class="panel s5">
-        <h2>Pair a headset</h2>
-        <form class="form" id="pairForm" novalidate>
-          <div class="field">
-            <label for="code">Code shown on the headset</label>
-            <input class="input num" id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="482 913" style="font-size: 20px; letter-spacing: .08em; height: 48px">
-            <p class="field-error" id="e-code"></p>
-          </div>
-          <div class="field">
-            <label for="hsName">Headset name <span class="opt">optional</span></label>
-            <input class="input" id="hsName" maxlength="40" autocomplete="off" placeholder="Leave empty to use the model, e.g. Meta Quest Pro">
-          </div>
-          <div class="actions-row"><button class="btn primary" type="submit">Pair headset</button></div>
-        </form>
-        <p class="meta" style="margin-top: 14px">The code is on the headset's login panel. Without a name it is called by its model (e.g. Meta Quest Pro). The name shows on the headset's panel and updates there when you rename it.</p>
-      </article>
-      <article class="panel s7">
-        <div class="panel-head"><h2>Paired headsets <span class="chip num" id="hsCount">0</span></h2></div>
-        <div class="rows" id="hsRows"></div>
-      </article>
-    </div>
-  </section>
+<!-- ============ HEADSETS ============ -->
+<section data-screen="headsets" hidden>
+  <header><h1 class="headline">Headsets</h1><p class="sub" id="hsSub">&nbsp;</p></header>
+  <form class="card flat pair-form" id="pairForm" aria-labelledby="pair" novalidate>
+    <div style="flex: 1 1 260px; display: flex; flex-direction: column; gap: 6px"><h2 class="h2" id="pair" style="font-size: 20px">Pair a headset</h2><p class="note">Type the 6-digit code shown on the headset's login panel. Codes last 5 minutes.</p></div>
+    <label class="field small">Code<input class="input num" id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="482 913" aria-describedby="e-code"></label>
+    <label class="field small">Name (optional)<input class="input" id="hsName" maxlength="40" autocomplete="off" placeholder="Meta Quest Pro"></label>
+    <button class="btn primary" type="submit" id="pairBtn" style="min-height: 52px">Pair</button>
+    <p class="field-error" id="e-code" role="alert" style="flex-basis: 100%; margin: 0"></p>
+  </form>
+  <div class="cards" id="hsRows"></div>
+</section>
 
 </main>
+</div>
+</div>
+
+<!-- The enlarged gaze graphs (traces.js) -->
+<dialog class="trace-dialog" id="traceDialog" aria-labelledby="traceTitle">
+  <div class="card-head"><h2 id="traceTitle" style="margin: 0">&nbsp;</h2><button class="btn sm end" id="traceClose" type="button">Close</button></div>
+  <div class="toolbar" style="margin-top: 12px"><div class="toolbar" id="traceAttempts" hidden></div><div class="legend"><span><i style="height: 3px; background: var(--gaze)"></i>Gaze</span><span><i style="height: 3px; background: var(--ball)"></i>Ball</span></div><a class="end strong" id="traceFile" href="#/" download>&nbsp;</a></div>
+  <div id="traceLarge"></div>
+</dialog>
+
+<!-- Every question before something that can't be undone (core.js ask) and the rename box (headsets.js) -->
+<dialog id="confirm" aria-labelledby="cTitle" aria-describedby="cText"><h2 id="cTitle">&nbsp;</h2><p id="cText"></p><menu><button class="btn" type="button" id="cNo">No</button><button class="btn danger" type="button" id="cYes">Yes</button></menu></dialog>
+<dialog id="rename" aria-labelledby="rnTitle"><form id="renameForm" novalidate><h2 id="rnTitle">Rename headset</h2><p>The headset shows the new name at once.</p><label class="field" style="margin-bottom: 20px">Name<input class="input" id="rnName" maxlength="40" autocomplete="off"></label><menu><button class="btn" type="button" id="rnCancel">Cancel</button><button class="btn primary" type="submit">Rename</button></menu></form></dialog>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 </body>

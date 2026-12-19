@@ -176,6 +176,36 @@ def completeness(tests: list[dict]) -> dict:
             "missing": count("missing"), "toFill": to_fill, "complete": not to_fill}
 
 
+def to_fill_by_participant(tests: list[dict]) -> dict[str, int]:
+    """How many tests each participant still has to fill in (skipped or never run), for the participants list
+    (19 Dec 2026). `tests`: every row of the tests table. Adds up completeness().toFill over a participant's finished
+    sessions, in three queries instead of one session_record() per session. Sessions that are running or open now don't
+    count, nor do follow-up sessions: what a follow-up didn't record is still missing from the session it follows."""
+    with closing(storage.get_connection()) as conn:
+        attempts = {(r["test_id"], r["trial"], r["attempt"]): r["outcome"]
+                    for r in conn.execute("SELECT test_id, trial, attempt, outcome FROM attempts").fetchall()}
+        files = [(r["test_id"], r["trial"], r["attempt"])
+                 for r in conn.execute("SELECT test_id, trial, attempt FROM trials").fetchall()]
+        open_now = {r["test_id"] for r in conn.execute("SELECT test_id FROM segments WHERE closed_at IS NULL").fetchall()}
+    recorded = {key[:2] for key, outcome in attempts.items() if outcome == "ok"}
+    recorded |= {key[:2] for key in files if key not in attempts}      # as in tests_with_attempts(): a file with no row yet
+
+    plans = {t["test_id"]: json.loads(t["plan"]) for t in tests if t.get("plan")}
+    covered: dict[str, set] = {}                                       # session -> (eye, test) its follow-ups recorded
+    for t in tests:
+        if t.get("follows"):
+            covered.setdefault(t["follows"], set()).update(
+                (i["eye"], i["test"]) for i in plans.get(t["test_id"], []) if (t["test_id"], i["trial"]) in recorded)
+    counts: dict[str, int] = {}
+    for t in tests:
+        tid = t["test_id"]
+        if tid not in plans or t.get("follows") or t["outcome"] == "running" or tid in open_now:
+            continue
+        missing = sum((tid, i["trial"]) not in recorded and (i["eye"], i["test"]) not in covered.get(tid, ()) for i in plans[tid])
+        counts[t["participant_id"]] = counts.get(t["participant_id"], 0) + missing
+    return counts
+
+
 def session_record(test_id: str, links: bool = True) -> dict | None:
     """Everything about one session: the plan, every attempt and its file, the attempt that counts, how complete it
     is, its sittings (segments), linked follow-up sessions and the log of everything that happened."""

@@ -10,7 +10,7 @@ import datafiles
 import storage
 from relay.control import create_router as create_control_router
 from relay.hub import HeadsetHub
-from relay.uploads import create_router, session_record
+from relay.uploads import create_router, session_record, to_fill_by_participant
 
 HERE = Path(__file__).resolve().parent
 app = FastAPI()
@@ -60,10 +60,12 @@ def list_participants(request: Request):
     require_user(request)
     tests = storage.all_tests()
     today = storage.local_now().date().isoformat()
+    to_fill = to_fill_by_participant(tests)       # 19 Dec 2026: tests skipped or never run, for "To fill in"
     people = []
     for p in storage.all_participants():
         mine = [t for t in tests if t["participant_id"] == p["id"]]
-        people.append({**p, "tests": len(mine), "last_test": max((t["started_at"] for t in mine), default="")})
+        people.append({**p, "tests": len(mine), "last_test": max((t["started_at"] for t in mine), default=""),
+                       "to_fill": to_fill.get(p["id"], 0)})
     return {
         "participants": people,
         "next_id": storage.next_id(),

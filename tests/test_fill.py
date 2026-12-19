@@ -123,6 +123,28 @@ def test_follow_up_session_runs_only_the_missing_tests_and_links_back(client):
         assert len(folders) == 2                                    # the follow-up has its own session folder
 
 
+def to_fill(c, pid):
+    return next(p for p in c.get("/api/participants").json()["participants"] if p["id"] == pid)["to_fill"]
+
+
+def test_participants_list_counts_the_tests_to_fill(client):
+    """to_fill in GET /api/participants agrees with the sessions' completeness, also after a follow-up (19 Dec 2026)."""
+    sign_in(client)
+    pid = participant(client)
+    assert to_fill(client, pid) == 0                                   # no tests yet
+    with SimHeadset(client, trial_seconds=0.15) as sim:
+        pair(client, sim)
+        test_id = left_session_with_skips(client, sim, pid, skip=(2, 9))
+        assert to_fill(client, pid) == len(record(client, test_id)["completeness"]["toFill"]) == 2
+        reply = client.post(f"/api/tests/{test_id}/fill", json={"headset": sim.device_id, "trials": [9], "reason": "tired",
+                                                                 "mode": "followup"}).json()
+        assert "error" not in reply
+        wait_until(lambda: headset(client, sim.device_id)["status"] == "review", timeout=10, what="follow-up done")
+        cmd(client, sim, "session.end")
+        wait_until(lambda: headset(client, sim.device_id)["status"] == "login", what="login")
+        assert to_fill(client, pid) == len(record(client, test_id)["completeness"]["toFill"]) == 1
+
+
 def test_old_headset_app_cannot_reopen(client):
     sign_in(client)
     pid = participant(client)

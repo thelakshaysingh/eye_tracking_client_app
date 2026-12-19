@@ -1,7 +1,7 @@
 // New participant and Edit profile: one form for both.
 // Saving sends the details first, then each chosen report file as its own request.
 
-import { $, api, esc, fmtBytes, fmtWhenInline, setTop, state, toast } from "./core.js";
+import { $, api, ask, esc, fillAvatar, fmtBytes, fmtWhenInline, setTop, state, toast } from "./core.js";
 
 const FIELDS = ["name", "gender", "age", "va_right", "va_left", "remarks"];
 const TYPES = [".pdf", ".png", ".jpg", ".jpeg"];
@@ -31,7 +31,7 @@ export async function show(pid) {
     const data = await api("GET", `/api/participants/${pid}`);
     if (!data) return;
     editing = data.participant;
-    setTop({ back: { label: editing.name, href: `#/p/${editing.id}` } });
+    setTop({ nav: "participants", back: { label: editing.name, href: `#/p/${editing.id}` }, here: "Edit profile" });
     $("formTitle").textContent = `Edit ${editing.name}`;
     $("formSub").textContent = `${editing.id} · registered ${fmtWhenInline(editing.created_at)}`;
     $("saveBtn").textContent = "Save changes";
@@ -39,9 +39,9 @@ export async function show(pid) {
     fill(editing);
     renderExisting(data.reports);
   } else {
-    setTop({ back: { label: "Home", href: "#/" } });
+    setTop({ nav: "new" });
     $("formTitle").textContent = "New participant";
-    $("formSub").textContent = `Saved as ${nextId}. The headset only ever sees the ID.`;
+    $("formSub").textContent = `Saved as ${nextId}`;
     $("saveBtn").textContent = "Create participant";
     $("cancelLink").href = "#/";
     fill({ name: "", gender: "", age: "", va_right: "", va_left: "", remarks: "" });
@@ -55,7 +55,7 @@ export async function show(pid) {
 
 function buildChoices(opts) {
   $("f-gender").innerHTML = opts.genders.map((g, i) =>
-    `<input type="radio" name="gender" id="g-${i}" value="${esc(g)}"><label for="g-${i}">${esc(g)}</label>`).join("");
+    `<label><input type="radio" name="gender" id="g-${i}" value="${esc(g)}">${esc(g)}</label>`).join("");
   const options = `<option value="">Not measured</option>` + opts.acuity.map((v) => `<option>${esc(v)}</option>`).join("");
   $("f-va_right").innerHTML = options;
   $("f-va_left").innerHTML = options;
@@ -85,17 +85,14 @@ function values() {
 function renderPreview() {
   const v = values(), id = editing ? editing.id : nextId;
   const reports = newFiles.length + (editing ? $("existingFiles").children.length : 0);
+  fillAvatar($("pvAvatar"), { id, name: v.name.trim() });
+  $("pvName").textContent = v.name.trim() || "No name yet";
+  $("pvMeta").textContent = [id, v.gender, v.age && `${v.age} years`].filter(Boolean).join(" · ");
   const rows = [
-    ["ID", id],
-    ["Name", v.name.trim() || "—"],
-    ["Gender", v.gender || "—"],
-    ["Age", v.age ? `${v.age} years` : "—"],
     ["Visual acuity", v.va_right || v.va_left ? `R ${v.va_right || "—"} · L ${v.va_left || "—"}` : "Not measured"],
     ["Reports", reports === 1 ? "1 file" : `${reports} files`],
   ];
-  $("preview").innerHTML = `<ul class="files">${rows.map(([k, val]) =>
-    `<li style="justify-content:space-between"><span class="meta" style="flex:none">${k}</span><span class="fname" style="text-align:right">${esc(val)}</span></li>`).join("")}</ul>`;
-  $("previewId").textContent = id;
+  $("preview").innerHTML = rows.map(([k, val]) => `<dt>${k}</dt><dd>${esc(val)}</dd>`).join("");
 }
 
 $("pForm").addEventListener("input", (e) => {
@@ -118,18 +115,16 @@ function addFiles(list) {
 
 function renderNewFiles() {
   $("newFiles").innerHTML = newFiles.map((f, i) => `
-    <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5"/></svg>
-      <span class="fname">${esc(f.name)}</span><span class="meta num">${fmtBytes(f.size)}</span>
-      <button class="link neg" type="button" data-remove="${i}" aria-label="Remove ${esc(f.name)}">Remove</button></li>`).join("");
+    <li><span class="who">${esc(f.name)}</span><span class="note num">${fmtBytes(f.size)}</span>
+      <button class="link-btn neg" type="button" data-remove="${i}" aria-label="Remove ${esc(f.name)}">Remove</button></li>`).join("");
 }
 
 function renderExisting(reports) {
   $("existingFiles").hidden = !reports.length;
   $("existingFiles").innerHTML = reports.map((r) => `
-    <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5"/></svg>
-      <a class="fname" href="/api/participants/${esc(editing.id)}/reports/${encodeURIComponent(r.name)}" target="_blank" rel="noopener">${esc(r.name)}</a>
-      <span class="meta num">${fmtBytes(r.bytes)}</span>
-      <button class="link neg" type="button" data-delete="${esc(r.name)}" aria-label="Delete ${esc(r.name)}">Delete</button></li>`).join("");
+    <li><a class="who" href="/api/participants/${esc(editing.id)}/reports/${encodeURIComponent(r.name)}" target="_blank" rel="noopener">${esc(r.name)}</a>
+      <span class="note num">${fmtBytes(r.bytes)}</span>
+      <button class="link-btn neg" type="button" data-delete="${esc(r.name)}" aria-label="Delete ${esc(r.name)}">Delete</button></li>`).join("");
 }
 
 $("f-files").addEventListener("change", () => { addFiles($("f-files").files); $("f-files").value = ""; });
@@ -139,7 +134,7 @@ $("newFiles").addEventListener("click", (e) => {
 });
 $("existingFiles").addEventListener("click", async (e) => {
   const name = e.target.dataset.delete;
-  if (!name || !confirm(`Delete “${name}” from ${editing.name}'s reports? This can't be undone.`)) return;
+  if (!name || !await ask(`Delete ${name}?`, `It is removed from ${editing.name}'s reports. This can't be undone.`, "Delete", "Keep it")) return;
   const data = await api("DELETE", `/api/participants/${editing.id}/reports/${encodeURIComponent(name)}`);
   if (data) { renderExisting(data.reports); renderPreview(); toast(`${name} deleted`); }
 });

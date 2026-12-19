@@ -12,9 +12,13 @@
 // 18 Dec 2026: every session has its own address, #/p/<ID>/s/<testId>, live or finished. A live session shows its
 // controls (so Back, a closed tab or the banner can always return to it); a finished one shows its grid, and the
 // fill-in panel shows while a test is ticked; the missing and skipped tests start ticked (?fill is an old alias).
+//
+// 19 Dec 2026 (redesign): the buttons follow the headset's own list of commands it accepts now (`allowed`), the
+// headset and eye are asked only before a run, and "Headset taken off" and "Headset offline" are states of their own.
+//
 // A new test (#/p/<ID>/test) moves to its session address as soon as the server gives it a testId.
 
-import { $, TRIALS_PER_EYE, acuityText, api, esc, eyeWord, fillAvatar, fmtWhen, headsetWords, perEye, setTop, startPolling, testWords, toast, trialsFor } from "./core.js";
+import { $, TRIALS_PER_EYE, acuityText, api, ask, esc, eyeWord, fileLabel, fmtWhenInline, gridRow, headsetWords, kindNo, kpi, legend, pauseWord, perEye, sessionHref, setHTML, setTop, startPolling, toast, trialsFor } from "./core.js";
 import { hideTraces, showTraces } from "./traces.js";
 
 // About how long one trial takes on the headset (1 s hold, 20 s path, 1 s hold, fades).
@@ -25,7 +29,6 @@ let person = null;
 let headsets = [];
 let chosenId = null;     // the headset picked in the select
 let busy = false;        // a button press is waiting for the server
-let earlier = 0;         // how many tests this participant already has
 const plans = {};        // eye -> the plan a new test would run (from the server)
 let selected = new Set();   // review: the trials ticked for repeating
 let selectedFor = null;     // the testId `selected` belongs to
@@ -57,15 +60,11 @@ export async function show(pid, id = null) {
     $("tReasonOther").value = "";
     $("tReasonOther").hidden = true;
   }
-  $("controlsTitle").textContent = fill ? "Fill in" : "Test";
+  if (!id) $("eye-left").checked = true;             // a new test never keeps the eye of the session shown before it
   person = pd.participant;
-  earlier = pd.tests.length;
-  headsets = hd.headsets;
-  $("tHistory").href = `#/p/${person.id}`;
-  setTop({ back: { label: person.name, href: `#/p/${person.id}` } });
-  fillAvatar($("tAvatar"), person);
+  setTop({ nav: mine() ? "" : "participants", back: { label: person.name, href: `#/p/${person.id}` }, here: rec ? `Session of ${fmtWhenInline(rec.started)}` : "New test" });
   $("tName").textContent = person.name;
-  $("tSub").textContent = `${person.id} · visual acuity ${acuityText(person)}`;
+  $("tSub").textContent = `${person.id} · visual acuity ${acuityText(person).replace(/^Not/, "not")}`;
   chosenId = (mine() || headsets.find((h) => h.online && h.status === "login") || headsets.find((h) => h.online) || headsets[0])?.id || null;
   render();
   loadPlan(document.querySelector("#tEye input:checked").value);
@@ -94,7 +93,8 @@ async function refresh() {
   const active = mine();
   if (active?.testId && !sessionId) {               // a new test got its testId: give the page the session's address
     sessionId = active.testId;
-    history.replaceState(null, "", `#/p/${person.id}/s/${encodeURIComponent(sessionId)}`);
+    history.replaceState(null, "", sessionHref(person.id, sessionId));
+    setTop({ nav: "", back: { label: person.name, href: `#/p/${person.id}` }, here: "Open session" });
   }
   if (before && !now && sessionId) { show(person.id, sessionId); return; }   // the sitting ended: show the finished session
   render();
@@ -115,22 +115,19 @@ const outcomeOf = (active, trial) => active?.results?.[trial - 1];
 const attemptsOf = (active, trial) => (active?.attempts?.[String(trial)] || []).length;
 
 // ---------------- drawing ----------------
+const COMMAND = { running: "test.pause", paused: "test.resume", done: "session.end", review: "session.end" };    // the main button
+/** "Left eye, saccadic 3" */
+const shortWords = (item) => `${eyeWord(item.eye)}, ${item.kind} ${kindNo(item)}`;
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
 function render() {
   const active = mine();               // the headset already testing this participant, if any
   const h = active || chosen();
-
-  // the headset select: locked to the active headset while a test runs
-  $("tHeadset").innerHTML = headsets.map((x) => `<option value="${esc(x.id)}"${x.id === h?.id ? " selected" : ""}>${esc(x.name)} · ${esc(headsetWords(x))}</option>`).join("")
-    || `<option value="">No headsets paired</option>`;
-  $("tHeadset").disabled = !!active || busy;
-
   const status = active ? active.status : "setup";
   const filling = !!fill && !active;            // choosing what to fill in; the headset doesn't have the session yet
-  for (const r of document.querySelectorAll("#tEye input")) r.disabled = !!active || busy || !!fill;
   if (active?.eye) $(`eye-${active.eye}`).checked = true;
   const eye = active?.eye || fill?.record.eye || document.querySelector("#tEye input:checked").value;
   const plan = active?.plan?.length ? active.plan : fill ? fill.record.tests : plans[eye] || [];
-  const item = (trial) => plan.find((i) => i.trial === trial);
 
   // review: start with every skipped test ticked, once per test
   if (status === "review" && selectedFor !== active.testId) {
@@ -138,133 +135,188 @@ function render() {
     selected = new Set(plan.filter((i) => outcomeOf(active, i.trial) === "skipped").map((i) => i.trial));
   }
   if (status !== "review" && !filling) { selected = new Set(); if (status !== "running" && status !== "paused") selectedFor = null; }
-  const retaking = active?.phase === "retake";
 
   // what each grid cell shows: the live test, or (filling in) the finished session's record
   const stateOf = (trial) => fill?.record.tests.find((t) => t.trial === trial);
   const look = active ? { outcome: (n) => outcomeOf(active, n), tries: (n) => attemptsOf(active, n) }
     : filling ? { outcome: (n) => ({ recorded: "ok", followUp: "fu", skipped: "skipped" })[stateOf(n)?.state], tries: (n) => stateOf(n)?.attempts.length || 0 }
     : { outcome: () => undefined, tries: () => 0 };
-  $("tFill").hidden = !filling || !selected.size;
-  $("controlsTitle").textContent = filling && !selected.size ? "Session" : fill ? "Fill in" : "Test";    // a finished session: the fill-in choices appear once a test is ticked
-
-  // the one main button changes with the state
-  const main = filling ? (!selected.size ? "Tick tests to fill in or redo" : fillMode() === "followup" ? `Start follow-up session (${selected.size})` : `Fill in selected (${selected.size})`)
-    : fill && status === "review" ? "Finish filling in"
-    : { setup: "Start test", ready: "Start test", running: "Pause", paused: "Resume", done: "End session", review: "End session" }[status];
-  $("tMain").textContent = main;
-  $("tMain").disabled = filling && (busy || !selected.size);
-  $("tMain").setAttribute("aria-busy", busy ? "true" : "false");
-  $("tMain").className = "btn block" + (status === "review" && selected.size ? "" : " primary");
-  const live = ["running", "paused"].includes(status);
-  $("tSkip").hidden = $("tRepeat").hidden = $("tCancel").hidden = !live;
-  $("tSkip").parentElement.hidden = !live;
-  if (active?.pauseReason === "rest") $("tRepeat").hidden = true;   // the next test hasn't started: nothing to repeat
-  $("tCancel").textContent = retaking ? "Stop repeating" : "Cancel test";
-  $("tRetake").hidden = status !== "review";
-  $("tRetake").disabled = busy || !selected.size;
-  $("tRetake").className = "btn block" + (selected.size ? " primary" : "");
-  $("tRetake").textContent = selected.size ? `Repeat selected (${selected.size})` : "Repeat selected";
-
-  // the status card
-  const total = active?.total || plan.length || trialsFor(eye);
   const results = (active?.results || []).filter((r) => r !== "-");
-  const skipped = results.filter((r) => r === "skipped").length;
-  const word = filling ? "Fill in a session" : { setup: "Not started", ready: "Ready to start", running: retaking ? "Repeating" : "Running", paused: active?.pauseReason === "rest" ? "Rest between eyes" : "Paused", done: "Test finished", review: "Main run finished" }[status];
-  $("stateWord").textContent = word;
-  $("statePill").textContent = h ? (h.online ? "Headset online" : "Headset off") : "No headset";
-  $("statePill").className = "pill" + (h?.online ? " pos" : "");
+  const view = { active, h, status, filling, eye, plan, stateOf,
+    total: active?.total || plan.length || trialsFor(eye),
+    done: results.length, ok: results.filter((r) => r === "ok").length, skipped: results.filter((r) => r === "skipped").length,
+    retaking: active?.phase === "retake", offline: !!active && !active.online,
+    current: active?.trial ? plan.find((i) => i.trial === active.trial) : null };
 
-  const current = active?.trial ? item(active.trial) : null;
-  const where = current ? `${testWords(current)}${active.attempt > 1 ? `, attempt ${active.attempt}` : ""}` : "";
-  let finding = "", note = "";
-  if (!h) finding = "Pair a headset first. Headsets are managed from Home.";
-  else if (filling) {
-    const c = fill.record.completeness;
-    const redo = [...selected].filter((n) => stateOf(n)?.state === "recorded").length;
-    finding = `Session of ${fmtWhen(fill.record.started)}, ${eyeWord(eye).toLowerCase()}: ${c.recorded} of ${c.of} recorded, ${c.toFill.length} to fill. The ticked tests will run on ${h.name}${h.online ? "" : " (off or asleep now)"}.`;
-    note = (fillMode() === "followup"
-      ? "New session: its own folder with only the ticked tests, linked to this session."
-      : "Same session: new attempts in the original folder (e.g. _a2). Earlier files are kept.")
-      + (redo ? ` ${redo} ticked test${redo === 1 ? " is" : "s are"} already recorded and will be redone.` : "") + " Everything is written to the session log.";
-  } else if (status === "setup" || status === "ready") {
-    if (!h.online) finding = `${h.name} is off or asleep. Wake it, or choose another headset.`;
-    else if (h.status !== "login" && h.participant !== person.id) {
-      finding = `${h.name} is busy with ${h.participant}. Choose another headset, or end that session first.`;
-      note = `Open ${h.participant}'s test to end it.`;
-    } else finding = `Choose the eye, then start. ${eyeWord(eye)}${eye === "both" ? " (left eye first, a rest, then the right eye)" : ""}: ${total} tests, about ${howLong(total)} with a real headset. 6 smooth pursuit (sm), then 6 saccadic (sa) per eye.`;
-  } else if (status === "running") {
-    finding = retaking ? `Repeating: ${where}.` : `${where} · ${results.length} of ${total} done${skipped ? `, ${skipped} skipped` : ""}.`;
-    note = "Pause keeps the place. Repeat test restarts this test as a new attempt.";
-  } else if (status === "paused" && active.pauseReason === "rest") {
-    finding = `The left eye is done. Rest, then Resume starts the right eye (${where}).`;
-  } else if (status === "paused") {
-    finding = `Paused on ${where}. Resume restarts it from its beginning.`;
-  } else if (status === "review" && fill) {
-    finding = `Filled in: ${results.filter((r) => r === "ok").length} of ${total} recorded in this session. Tick more tests to run, or Finish filling in.`;
-    note = "Each run is saved as a new attempt; earlier files are kept.";
-  } else if (status === "review") {
-    finding = `All ${total} tests run${skipped ? `, ${skipped} skipped` : ""}. The test is saved. Tick tests in the grid to run them again, or end the session.`;
-    note = "Skipped tests start ticked. Each repeat is saved as a new attempt; earlier files are kept.";
-  } else if (status === "done") {
-    finding = `All ${total} trials finished${skipped ? `, ${skipped} skipped` : ""}. The test is saved to ${person.name.split(" ")[0]}'s profile.`;
-    note = "End session to free the headset for the next participant.";
-  }
-  $("finding").textContent = finding;
-  $("tNote").textContent = note;
-
-  const battery = h?.battery == null ? "Unknown" : `${Math.round(h.battery * 100)}<small>%</small>`;
-  const facts = [
-    ["Headset", h ? esc(h.name) : "—"],
-    ["Eye", { left: "Left", right: "Right", both: "Both" }[eye]],
-    ["Test", current && live ? `${current.test}<small> of ${perEye(eye, total)}</small>` : `—<small> of ${perEye(eye, total)}</small>`],
-    ["Battery", battery],
-  ];
-  $("facts").innerHTML = facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("");
+  drawStatus(view);
+  drawControls(view);
+  drawGrid(trackHTML(eye, plan, active, status, look, !busy && (status === "review" || filling)));
   showTraces(sessionId || active?.testId, active?.attempts);       // the gaze graphs under the grid
-  $("track").innerHTML = trackHTML(eye, plan, active, status, look, !busy && (status === "review" || filling));
-  const ok = results.filter((r) => r === "ok").length;
-  $("tSummary").textContent = filling ? `${fill.record.completeness.recorded} of ${fill.record.completeness.of} recorded · ${selected.size} ticked`
-    : active && status !== "ready"
-    ? `${ok} of ${total} recorded · ${skipped} skipped`
-    : earlier ? `${earlier} earlier test${earlier === 1 ? "" : "s"} for ${person.name.split(" ")[0]}` : `First test for ${person.name.split(" ")[0]}`;
 }
 
-/** The trial grid: one row per eye, smooth 1-6 then saccadic 7-12. Teal = recorded, outline = skipped, ring = now.
+/** The status card: a pill, a heading, one or two sentences, and four numbers. */
+function drawStatus({ active, h, status, filling, eye, total, done, ok, skipped, retaking, offline, current }) {
+  const name = current ? shortWords(current) : "", again = active?.attempt > 1 ? `, attempt ${active.attempt}` : "";
+  const file = current ? `${fileLabel(current)}${active.attempt > 1 ? `_a${active.attempt}` : ""}` : "";
+  const c = filling ? fill.record.completeness : null;
+  const left = howLong(Math.max(1, total - done));
+  let kind = "", word, title, text;
+  if (filling) {
+    [kind, word] = c.complete ? ["", "Complete"] : ["fill", `${c.toFill.length} to fill`];
+    title = `${fill.record.follows ? "Follow-up session" : "Session"} of ${fmtWhenInline(fill.record.started)}`;
+    text = `${c.recorded} of ${c.of} recorded${c.inFollowUp ? `, ${c.inFollowUp} more in a follow-up` : ""}. `
+      + (c.complete ? "Tick a test to redo it." : "The skipped and missing tests start ticked; tick others to redo them.");
+  } else if (offline) {
+    kind = "none"; word = "Headset offline"; title = `Waiting for ${h.name}`;
+    text = `${h.lastSeen ? `Last heard from ${fmtWhenInline(h.lastSeen)}` : "No contact"}${current ? `, during ${shortWords(current).replace(/^./, (a) => a.toLowerCase())}` : ""}. The session stays open and the headset reconnects by itself.`;
+  } else switch (status) {
+    case "setup": case "ready":
+      word = status === "ready" ? "Ready to start" : "Not started";
+      title = !h ? "Pair a headset first" : status === "ready" ? "The headset is ready" : "Choose the headset and the eye";
+      text = `${eye === "both" ? "Both eyes, left first, with a rest in between" : eyeWord(eye)}: ${total} tests, about ${howLong(total)} with a real headset. Each eye runs 6 smooth pursuit, then 6 saccadic.`;
+      break;
+    case "loading":
+      word = "Getting ready"; title = `${h.name} is getting ready`; text = "It greets the participant and opens the test room. This takes a few seconds.";
+      break;
+    case "running":
+      kind = "live"; word = retaking ? "Repeating" : "Running"; title = name + again;
+      text = retaking ? `${file}. The main run is already saved.` : `${file} · ${done} of ${total} done${skipped ? `, ${skipped} skipped` : ""}. About ${left} left.`;
+      break;
+    case "paused":
+      kind = "warnish"; word = pauseWord(active);
+      if (active.pauseReason === "rest") { title = "Left eye done, time for a rest"; text = `Start the right eye when the participant is ready. It begins with ${file}.`; }
+      else if (active.pauseReason === "headsetRemoved") { title = "The headset was taken off"; text = `${name} (${file}) stopped by itself. Put the headset back on, then Resume runs that test again from its beginning.`; }
+      else { title = `Paused on ${name.replace(/^./, (a) => a.toLowerCase())}${again}`; text = `Resume runs ${file} again from its beginning.`; }
+      break;
+    case "review":
+      word = fill ? "Filled in" : "Main run finished";
+      title = fill ? `${ok} of ${total} recorded in this session` : `All ${total} tests run and saved`;
+      text = `Tick tests in the grid to run them again, or ${fill ? "finish filling in" : "end the session"}.${skipped ? " Skipped tests start ticked." : ""}`;
+      break;
+    case "done":
+      word = "Test finished"; title = `All ${total} tests run and saved`; text = "End the session to free the headset for the next participant.";
+      break;
+    case "confirmingCancel":
+      kind = "warnish"; word = "Cancel asked"; title = "The participant pressed Cancel"; text = "The headset is asking them to confirm. The test goes on if they choose to keep going.";
+      break;
+    default:
+      word = title = status; text = "";
+  }
+  $("statePill").className = `pill lg ${kind}`;
+  setHTML($("statePill"), `${kind === "live" ? '<span class="dot"></span>' : ""}<span>${esc(word)}</span>`);
+  $("stateWord").textContent = title;
+  $("finding").textContent = text;
+  $("tRecord").hidden = !sessionId;
+  if (sessionId) $("tRecord").href = `${sessionHref(person.id, sessionId)}/record`;
+
+  const battery = h?.battery == null ? kpi("Battery", "—", "Unknown") : kpi("Battery", `${Math.round(h.battery * 100)}<small>%</small>`, h.battery < 0.3 ? "Charge soon" : "");
+  const before = ["setup", "ready", "loading"].includes(status);
+  setHTML($("facts"), filling
+    ? kpi("Recorded", `${c.recorded}<small> / ${c.of}</small>`) + kpi("Skipped", c.skipped) + kpi("Not run", c.missing) + kpi("In a follow-up", c.inFollowUp)
+    : before ? kpi("Tests", total) + kpi("About", `${Math.max(1, Math.round(total * SECONDS_PER_TRIAL / 60))}<small> min</small>`) + battery
+    : kpi("Test", current && ["running", "paused"].includes(status) ? `${current.trial}<small> / ${total}</small>` : `${done}<small> / ${total}</small>`) + kpi("Recorded", ok) + kpi("Skipped", skipped) + battery);
+}
+
+/** The controls card: only what this state needs, and only enabled when the headset accepts it now. */
+function drawControls({ active, h, status, filling, retaking, offline, stateOf }) {
+  const n = selected.size, live = ["running", "paused"].includes(status), choosing = !active;      // choosing = nothing open on a headset
+  const can = (command) => !busy && !!active?.online && (active.allowed || []).includes(command);
+  const show = (id, on) => { $(id).hidden = !on; };
+
+  // before a run: what to run on. The list is written only when it changed, so an open list stays open.
+  setHTML($("tHeadset"), headsets.map((x) => `<option value="${esc(x.id)}">${esc(x.name)} · ${esc(headsetWords(x))}</option>`).join("") || `<option value="">No headsets paired</option>`);
+  if (h) $("tHeadset").value = h.id;
+  $("tHeadset").disabled = busy;
+  show("tHeadsetField", choosing && (!filling || n));
+  show("tEyeField", choosing && !filling);
+  for (const r of document.querySelectorAll("#tEye input")) r.disabled = busy;
+  show("tFill", filling && n);
+
+  // why it can't start
+  let notice = "", blocked = false;
+  if (choosing && (!filling || n)) {
+    if (!h) notice = "No headset is paired. Pair one on the Headsets page first.";
+    else if (!h.online) notice = `${h.name} is off or asleep. Wake it, or choose another headset.`;
+    else if (h.status !== "login" && h.participant !== person.id) notice = `${h.name} is busy with ${h.participant}. Choose another headset, or end that session first.`;
+    blocked = !!notice;
+  } else if (offline) notice = "The buttons come back when the headset does.";
+  show("tNotice", notice);
+  if ($("tNotice").textContent !== notice) $("tNotice").textContent = notice;
+
+  $("controlsTitle").textContent = filling ? (n ? `Fill in ${plural(n, "test")}` : "Fill in") : choosing ? "New test" : status === "review" ? (fill ? "Fill in more or finish" : "Repeat or finish") : "Controls";
+  const rest = active?.pauseReason === "rest";
+  $("tMain").textContent = filling ? (!n ? "Nothing ticked" : fillMode() === "followup" ? `Start follow-up session (${n})` : `Fill in selected (${n})`)
+    : fill && status === "review" ? "Finish filling in"
+    : rest ? "Start right eye"
+    : { setup: "Start test", ready: "Start test", running: "Pause", paused: "Resume", done: "End session", review: "End session", loading: "Getting ready…", confirmingCancel: "Waiting for the participant" }[status] || "Please wait";
+  $("tMain").disabled = filling ? busy || !n || blocked : choosing ? busy || blocked : status === "ready" ? busy || !active.online : !can(COMMAND[status]);
+  $("tMain").setAttribute("aria-busy", busy ? "true" : "false");
+  $("tMain").className = "btn lg" + (status === "review" && n ? "" : " primary");
+  show("tRetake", status === "review");
+  $("tRetake").disabled = !n || !can("test.retake");
+  $("tRetake").className = "btn lg" + (n ? " primary" : "");
+  $("tRetake").textContent = n ? `Repeat selected (${n})` : "Repeat selected";
+  show("tClear", (status === "review" || filling) && n);
+
+  show("tPair", live);
+  show("tRepeat", !rest);                       // resting: the next test hasn't started, so there is nothing to repeat
+  $("tPair").className = rest ? "" : "btn-pair";
+  $("tSkip").disabled = !can("test.skipTrial");
+  $("tRepeat").disabled = !can("test.repeatTrial");
+  show("tCancel", live || status === "confirmingCancel");
+  $("tCancel").textContent = retaking ? "Stop repeating…" : "Cancel test…";
+  $("tCancel").disabled = !can("test.cancel");
+
+  const redo = [...selected].filter((t) => stateOf(t)?.state === "recorded").length;
+  const note = filling ? (!n ? "Tick tests in the grid to run them now."
+      : (fillMode() === "followup" ? "A follow-up session with only the ticked tests, linked to this one." : "New attempts go in this session's folder. Earlier files are kept.")
+        + (redo ? ` ${plural(redo, "ticked test")} ${redo === 1 ? "is" : "are"} already recorded and will be redone.` : ""))
+    : status === "running" ? "Pause stops this test now; Resume runs it again from its beginning. Repeat starts it over as a new attempt."
+    : status === "review" ? "Each repeat is saved as a new attempt (_a2). Earlier files are kept." : "";
+  if ($("tNote").textContent !== note) $("tNote").textContent = note;
+  show("tNote", note);
+  show("tConn", !!active);
+  if (active) setHTML($("tConn"), [["Headset", active.name], ["Eyes", { left: "Left", right: "Right", both: "Both" }[active.eye] || "—"], ["Connection", active.online ? "Online" : "Offline"]]
+    .map(([k, v]) => `<dt class="note">${k}</dt><dd>${esc(v)}</dd>`).join(""));
+}
+
+/** Writes the grid when it changed, and keeps the keyboard focus on the same cell. */
+function drawGrid({ html, kinds }) {
+  const focused = document.activeElement?.closest?.("#track") ? document.activeElement.dataset.trial : null;
+  setHTML($("track"), html);
+  if (focused) $("track").querySelector(`[data-trial="${focused}"]`)?.focus();
+  setHTML($("tLegend"), legend(kinds));
+}
+
+/** The trial grid: one row per eye, smooth 1-6 then saccadic 7-12. Green = recorded, orange = skipped, outline = now.
  *  Cells sit at their test number from the plan, so a follow-up session with only some tests shows the others as
  *  dashed "not in this session". In review (or when choosing what to fill in) each cell is a button that ticks it. */
 function trackHTML(eye, plan, active, status, look, pick) {
-  const eyes = eye === "both" ? ["left", "right"] : [eye];
+  const eyes = eye === "both" ? ["left", "right"] : [eye], kinds = new Set();
   const per = plan.length ? Math.max(TRIALS_PER_EYE, ...plan.map((i) => i.test)) : perEye(eye, active?.total || trialsFor(eye));
-  const head = per === 12 ? `<div class="track-row track-head"><span></span><div class="groups"><span>Smooth pursuit (sm 1–6)</span><span>Saccadic (sa 1–6)</span></div></div>` : "";
-  return head + eyes.map((e, row) => {
+  const head = per === 12 ? `<div class="grid-row two-groups head" aria-hidden="true"><span></span><span>Smooth pursuit (sm 1–6)</span><span>Saccadic (sa 1–6)</span></div>` : "";
+  const rows = eyes.map((e, row) => {
     const cells = [], short = (k) => (per === 12 && k > 6 ? k - 6 : k);      // 7-12 are saccadic 1-6
-    const name = (k) => (per === 12 ? `${e} eye ${k > 6 ? "saccadic" : "smooth"} ${short(k)}` : `${e} eye test ${k}`);
+    const name = (k) => (per === 12 ? `${eyeWord(e)}, ${k > 6 ? "saccadic" : "smooth"} ${short(k)}` : `${eyeWord(e)}, test ${k}`);
     for (let k = 1; k <= per; k++) {
       const it = plan.length ? plan.find((i) => i.eye === e && i.test === k) : null;
       if (plan.length && !it) {
-        cells.push(`<div class="cell none" role="listitem" aria-label="${name(k)}: not in this session"><span>${short(k)}</span></div>`);
+        kinds.add("none");
+        cells.push(`<span class="cell none" role="listitem" aria-label="${name(k)}: not in this session">${short(k)}</span>`);
         continue;
       }
-      const n = it ? it.trial : row * per + k, r = look.outcome(n);
-      const tries = look.tries(n);
-      let cls = "cell", what = "to go";
-      if (r === "ok") { cls += " ok"; what = "recorded"; }
-      else if (r === "fu") { cls += " fu"; what = "recorded in a follow-up session"; }
-      else if (r === "skipped") { cls += " skip"; what = "skipped"; }
-      if (active && active.trial === n && ["running", "paused"].includes(status)) { cls += " now" + (status === "paused" ? " paused" : ""); what = "now"; }
-      if (selected.has(n)) cls += " sel";
-      const label = `${name(k)}: ${what}${tries > 1 ? `, ${tries} attempts` : ""}`;
-      const text = `<span>${short(k)}${tries > 1 ? `<sup>×${tries}</sup>` : ""}</span>`;
+      const n = it ? it.trial : row * per + k, tries = look.tries(n);
+      let [cls, what] = { ok: ["ok", "recorded"], fu: ["fu", "recorded in a follow-up session"], skipped: ["skip", "skipped"] }[look.outcome(n)] || ["todo", "not run"];
+      if (active && active.trial === n && ["running", "paused"].includes(status)) { cls = "now"; what = "now"; }
+      kinds.add(cls);
+      const label = `${name(k)}: ${what}${tries > 1 ? `, ${tries} attempts` : ""}`, text = `${short(k)}${tries > 1 ? `<sup>×${tries}</sup>` : ""}`;
       cells.push(pick
-        ? `<button type="button" class="${cls}" data-trial="${n}" aria-pressed="${selected.has(n)}" aria-label="${label}. Repeat this test">${text}</button>`
-        : `<div class="${cls}" role="listitem" aria-label="${label}">${text}</div>`);
+        ? `<button type="button" class="cell ${cls}" data-trial="${n}" aria-pressed="${selected.has(n)}" aria-label="${label}. Run again">${text}</button>`
+        : `<span class="cell ${cls}${cls === "now" && status === "paused" ? " paused" : ""}" role="listitem" aria-label="${label}">${text}</span>`);
     }
-    const body = per === 12
-      ? `<div class="groups"><div class="cells" role="list">${cells.slice(0, 6).join("")}</div><div class="cells" role="list">${cells.slice(6).join("")}</div></div>`
-      : `<div class="cells" role="list">${cells.join("")}</div>`;
-    return `<div class="track-row"><span class="meta">${e === "left" ? "Left" : "Right"} eye</span>${body}</div>`;
+    return gridRow(e === "left" ? "Left" : "Right", cells, pick ? ` role="group" aria-label="${eyeWord(e)}"` : ` role="list" aria-label="${eyeWord(e)}"`);
   }).join("");
+  return { html: head + rows, kinds };
 }
 
 // ---------------- buttons ----------------
@@ -280,6 +332,7 @@ $("track").addEventListener("click", (e) => {
   if (selected.has(n)) selected.delete(n); else selected.add(n);
   render();
 });
+$("tClear").addEventListener("click", () => { selected = new Set(); render(); });
 
 $("tMain").addEventListener("click", async () => {
   const active = mine();
@@ -300,9 +353,10 @@ $("tMain").addEventListener("click", async () => {
     await send(`/api/participants/${person.id}/start`, { headset: h.id, eye: document.querySelector("#tEye input:checked").value });
     return;
   }
-  const command = { running: "test.pause", paused: "test.resume", done: "session.end", review: "session.end" }[active.status];
+  const command = COMMAND[active.status];
+  if (!command) return;
   if (command === "session.end" && active.status === "review" && selected.size
-      && !confirm(`End the session without repeating the ${selected.size} selected test${selected.size === 1 ? "" : "s"}?`)) return;
+      && !await ask("End without repeating?", `${plural(selected.size, "ticked test")} will not be run again now. You can still fill in later from the profile.`, "End session", "Keep session open")) return;
   const ok = await send(`/api/headsets/${active.id}/command`, { command });
   if (ok && command === "session.end") { toast("Session ended. The headset is free."); location.hash = `#/p/${person.id}`; }
 });
@@ -326,10 +380,10 @@ $("tCancel").addEventListener("click", async () => {
   const active = mine();
   if (!active) return;
   if (active.phase === "retake") {
-    if (confirm("Stop repeating? The main run is already saved, and finished repeats are kept.")) send(`/api/headsets/${active.id}/command`, { command: "test.cancel" });
+    if (await ask("Stop repeating?", "The main run is already saved, and finished repeats are kept.", "Stop repeating", "Keep repeating")) send(`/api/headsets/${active.id}/command`, { command: "test.cancel" });
     return;
   }
-  if (!confirm(`Cancel ${person.name}'s test? The headset returns to login. The trials done so far are saved as a cancelled test.`)) return;
+  if (!await ask(`Cancel ${person.name}'s test?`, "The headset returns to login. The trials done so far are saved as a cancelled test.", "Cancel test", "Keep testing")) return;
   const ok = await send(`/api/headsets/${active.id}/command`, { command: "test.cancel" });
   if (ok) { toast("Test cancelled. What was done is saved."); location.hash = `#/p/${person.id}`; }
 });
