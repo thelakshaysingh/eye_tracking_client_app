@@ -21,15 +21,27 @@ accounts.prepare()
 storage.close_open_segments()   # nothing runs before the server does: sittings left open were interrupted
 
 
+# Browsers ask each time whether a website file changed (unchanged ones aren't sent again). Without this, Safari kept an
+# old core.js next to new files after an update, and the phone's tabs stayed hidden (19 Dec 2026).
+FRESH = {"Cache-Control": "no-cache"}
+
+
+class FreshFiles(StaticFiles):
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers.update(FRESH)
+        return response
+
+
 # ---------------- Web Routes ----------------
 @app.get("/")
 def home():
-    return FileResponse(HERE / "static" / "index.html")
+    return FileResponse(HERE / "static" / "index.html", headers=FRESH)
 
 
 @app.get("/admin")
 def admin_page():
-    return FileResponse(HERE / "static" / "admin" / "index.html")     # only the empty page; its data needs the admin role
+    return FileResponse(HERE / "static" / "admin" / "index.html", headers=FRESH)     # only the empty page; its data needs the admin role
 
 
 # ---------------- Accounts and sign-in (accounts.py) ----------------
@@ -145,4 +157,4 @@ app.include_router(create_router())
 
 # Static assets (on Cloudflare the asset CDN serves them and this folder isn't bundled)
 if (HERE / "static").is_dir():
-    app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
+    app.mount("/static", FreshFiles(directory=HERE / "static"), name="static")
