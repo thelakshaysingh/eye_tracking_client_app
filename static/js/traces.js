@@ -13,7 +13,9 @@ let shown = "";            // what the panel shows now: the session and its reco
 let asked = "";            // the last session + attempts looked up
 let retries = 0;           // a test can finish a moment before its file arrives: look again a few times
 let looking = false;
-let session = null, tests = [];
+let session = null, all = [];                  // all = every test of the session's record
+const IDLE = { now: null, selected: new Set(), canPick: false };
+let live = IDLE;           // what the live test is doing (markTraces)
 let big = null;            // the enlarged graph: {trial, attempt}
 const cache = new Map();   // url -> promise of its data
 
@@ -58,34 +60,83 @@ export async function showTraces(testId, attempts) {
   if (!rec) return;
   const files = testId + rec.tests.map((t) => recorded(t).map((a) => `${t.trial}:${a.attempt}`)).join();
   if (files === shown) return;
-  shown = files; session = testId; tests = rec.tests.filter((t) => recorded(t).length);
+  const tries = (trial) => recorded(all.find((t) => t.trial === trial) || { attempts: [] }).length, had = big && tries(big.trial);
+  shown = files; session = testId; all = rec.tests;
   drawCards();
+  if (big && tries(big.trial) > had) enlarge(big.trial);       // its repeat just arrived: show the new recording
 }
 
 export function hideTraces() {
-  shown = asked = ""; retries = 0; tests = []; session = null;
+  shown = asked = ""; retries = 0; all = []; session = null; live = IDLE;
   $("tracesPanel").hidden = true;
+  $("traces").replaceChildren();
   if ($("traceDialog").open) $("traceDialog").close();
 }
 
+/** What the live test is doing, from test.js on every redraw: `now` = the trial running, `repeating`, `paused`,
+ *  `selected` = trials ticked to repeat, `canPick`, `later` = they wait for the main run, `toggle(trial)`. */
+export function markTraces(next) {
+  const before = waitingCard();
+  live = next;
+  if (session && waitingCard() !== before) drawCards(); else mark();
+}
+
+/** A skipped test that is being repeated has no recording yet: it gets an empty card while it runs. */
+function waitingCard() {
+  const t = live.repeating && all.find((x) => x.trial === live.now);
+  return t && !recorded(t).length ? t.trial : null;
+}
+
+/** Keeps the cards whose recording didn't change, so only a repeated test's graph is drawn again. */
 async function drawCards() {
-  $("tracesPanel").hidden = !tests.length;
-  $("traces").innerHTML = tests.map((t) => {
-    const tries = recorded(t).length;
-    return `<button type="button" class="trace" data-trial="${t.trial}" aria-label="Enlarge the graphs of ${esc(testWords(t))}">
-      <span class="trace-plot"><span class="note">Loading…</span></span>
-      <span class="row-l"><strong>${esc(fileLabel(t))}</strong>${tries > 1 ? `<span>attempt ${counts(t).attempt}</span>` : ""}</span></button>`;
-  }).join("");
-  const mark = shown, queue = [...tests];
+  const list = all.filter((t) => recorded(t).length || t.trial === waitingCard());
+  $("tracesPanel").hidden = !list.length;
+  const old = new Map([...$("traces").children].map((c) => [c.dataset.key, c])), fresh = [];
+  const focused = document.activeElement?.closest?.("#traces .trace")?.dataset.trial;
+  $("traces").replaceChildren(...list.map((t) => {
+    const a = counts(t), key = `${session} ${t.trial} ${a?.file || ""}`;
+    if (old.has(key)) return old.get(key);
+    const card = document.createElement("button");
+    card.type = "button"; card.className = "trace"; card.dataset.trial = t.trial; card.dataset.key = key;
+    card.innerHTML = `<span class="trace-plot"><span class="note">${a ? "Loading…" : "No recording yet"}</span></span>
+      <span class="row-l"><strong>${esc(fileLabel(t))}</strong><span class="trace-tag"></span></span>`;
+    if (a) fresh.push([card, t, a]);
+    return card;
+  }));
+  if (focused) $("traces").querySelector(`[data-trial="${focused}"]`)?.focus();
+  mark();
   const worker = async () => {                       // three at a time, so a full session doesn't flood the server
-    for (let t = queue.shift(); t; t = queue.shift()) {
-      const [ball, gaze] = await Promise.all([ballOf(t.trajectoryId), gazeOf(session, t, counts(t))]);
-      if (mark !== shown) return;
-      const plot = $("traces").querySelector(`[data-trial="${t.trial}"] .trace-plot`);
-      if (plot) plot.innerHTML = gaze ? small(ball, gaze) : `<span class="note">This recording can't be drawn</span>`;
+    for (let job = fresh.shift(); job; job = fresh.shift()) {
+      const [card, t, a] = job, [ball, gaze] = await Promise.all([ballOf(t.trajectoryId), gazeOf(session, t, a)]);
+      if (!card.isConnected) return;
+      card.querySelector(".trace-plot").innerHTML = gaze ? small(ball, gaze) : `<span class="note">This recording can't be drawn</span>`;
     }
   };
   await Promise.all([worker(), worker(), worker()]);
+}
+
+/** Highlights the graph of the test that runs now, and shows which ones are ticked to repeat. */
+function mark() {
+  for (const card of $("traces").children) {
+    const t = all.find((x) => x.trial === Number(card.dataset.trial));
+    if (!t) continue;
+    const now = t.trial === live.now, added = !now && live.canPick && live.selected.has(t.trial);
+    card.classList.toggle("now", now);
+    card.classList.toggle("paused", now && live.paused);
+    card.classList.toggle("added", added);
+    const tag = now ? (live.paused ? "Paused" : recorded(t).length ? "Repeating now" : "Recording now") : added ? "To repeat" : recorded(t).length > 1 ? `attempt ${counts(t).attempt}` : "";
+    const el = card.querySelector(".trace-tag");
+    if (el.textContent !== tag) el.textContent = tag;
+    card.setAttribute("aria-label", `Enlarge the graphs of ${testWords(t)}${tag ? `, ${tag.toLowerCase()}` : ""}`);
+  }
+  const b = $("traceRepeat");
+  b.hidden = !big || !(live.canPick || big.trial === live.now);
+  if (b.hidden) return;
+  const running = big.trial === live.now, added = live.selected.has(big.trial);
+  b.disabled = running;
+  b.setAttribute("aria-pressed", String(!running && added));
+  b.className = `btn sm${running || added ? "" : " primary"}`;
+  b.textContent = running ? (live.paused ? "Paused on this test" : "Running now") : added ? "Added to repeat ✓ Remove" : live.later ? "Add to repeat after this run" : "Add to repeat";
 }
 
 // ---------------- drawing ----------------
@@ -123,8 +174,8 @@ function large(ball, gaze, axis) {
 }
 
 async function enlarge(trial, attempt) {
-  const t = tests.find((x) => x.trial === trial);
-  if (!t) return;
+  const t = all.find((x) => x.trial === trial);
+  if (!t || !recorded(t).length) return;
   const a = recorded(t).find((x) => x.attempt === attempt) || counts(t);
   const now = big = { trial, attempt: a.attempt };
   $("traceTitle").textContent = testWords(t);
@@ -133,6 +184,7 @@ async function enlarge(trial, attempt) {
   const tries = recorded(t);
   $("traceAttempts").hidden = tries.length < 2;
   $("traceAttempts").innerHTML = tries.map((x) => `<button type="button" class="btn sm${x.attempt === a.attempt ? " primary" : ""}" data-attempt="${x.attempt}" aria-pressed="${x.attempt === a.attempt}">Attempt ${x.attempt}</button>`).join("");
+  mark();
   $("traceLarge").innerHTML = `<p class="note">Loading…</p>`;
   if (!$("traceDialog").open) $("traceDialog").showModal();
   const [ball, gaze] = await Promise.all([ballOf(t.trajectoryId), gazeOf(session, t, a)]);
@@ -150,6 +202,7 @@ $("traceAttempts").addEventListener("click", (e) => {
   const b = e.target.closest("button");
   if (b && big) enlarge(big.trial, Number(b.dataset.attempt));
 });
+$("traceRepeat").addEventListener("click", () => { if (big) live.toggle(big.trial); });
 $("traceClose").addEventListener("click", () => $("traceDialog").close());
 $("traceDialog").addEventListener("click", (e) => { if (e.target === $("traceDialog")) $("traceDialog").close(); });   // outside the box
 $("traceDialog").addEventListener("close", () => { big = null; });

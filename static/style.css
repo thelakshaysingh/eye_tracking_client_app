@@ -451,6 +451,12 @@ fieldset.field legend { padding: 0; margin-bottom: 8px; }
 .cell.ok.low { text-decoration: underline; }
 .grid-row.one-group { grid-template-columns: 64px repeat(var(--n), minmax(0, 72px)); }
 .strip .grid-row.one-group { grid-template-columns: 44px repeat(var(--n), minmax(0, 1fr)); }
+.trace.now { border-color: var(--ok-dot); box-shadow: 0 0 0 4px var(--ok-ring); }
+.trace.now.paused { border-style: dashed; }
+.trace.now .trace-tag { color: var(--ok-strong); font-weight: 600; }
+.trace.added { border-color: var(--text); }
+.trace.added .trace-tag { font-weight: 600; }
+.row-r { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 .trace .note { display: grid; place-items: center; min-height: 72px; font-size: 13px; }
 .toast { max-width: calc(100vw / var(--zoom) - 32px); opacity: 0; visibility: hidden; transition: opacity .15s; }
 .toast.show { opacity: 1; visibility: visible; }

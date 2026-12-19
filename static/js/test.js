@@ -19,7 +19,7 @@
 // A new test (#/p/<ID>/test) moves to its session address as soon as the server gives it a testId.
 
 import { $, TRIALS_PER_EYE, acuityText, api, ask, esc, eyeWord, fileLabel, fmtWhenInline, gridRow, headsetWords, kindNo, kpi, legend, pauseWord, perEye, sessionHref, setHTML, setTop, startPolling, toast, trialsFor } from "./core.js";
-import { hideTraces, showTraces } from "./traces.js";
+import { hideTraces, markTraces, showTraces } from "./traces.js";
 
 // About how long one trial takes on the headset (1 s hold, 20 s path, 1 s hold, fades).
 const SECONDS_PER_TRIAL = 25;
@@ -30,7 +30,7 @@ let headsets = [];
 let chosenId = null;     // the headset picked in the select
 let busy = false;        // a button press is waiting for the server
 const plans = {};        // eye -> the plan a new test would run (from the server)
-let selected = new Set();   // review: the trials ticked for repeating
+let selected = new Set();   // the trials ticked for repeating: in review, or from a graph while the run goes on
 let selectedFor = null;     // the testId `selected` belongs to
 let fill = null;            // filling in a finished session: {id, record} (record = its session.json)
 let sessionId = null;       // the session this page's address names (#/p/<ID>/s/<testId>), or null for a new test
@@ -40,6 +40,7 @@ const fillMode = () => document.querySelector("#tFillMode input:checked").value;
 export async function show(pid, id = null) {
   person = null;
   fill = null;
+  if (id !== sessionId) selected = new Set();
   sessionId = id;
   hideTraces();
   const [pd, hd, rec] = await Promise.all([api("GET", `/api/participants/${pid}`), api("GET", "/api/headsets"),
@@ -129,12 +130,13 @@ function render() {
   const eye = active?.eye || fill?.record.eye || document.querySelector("#tEye input:checked").value;
   const plan = active?.plan?.length ? active.plan : fill ? fill.record.tests : plans[eye] || [];
 
-  // review: start with every skipped test ticked, once per test
+  // review: start with every skipped test ticked, once per test, and those added from their graphs during the run
   if (status === "review" && selectedFor !== active.testId) {
     selectedFor = active.testId;
-    selected = new Set(plan.filter((i) => outcomeOf(active, i.trial) === "skipped").map((i) => i.trial));
+    selected = new Set([...selected, ...plan.filter((i) => outcomeOf(active, i.trial) === "skipped").map((i) => i.trial)]);
   }
-  if (status !== "review" && !filling) { selected = new Set(); if (status !== "running" && status !== "paused") selectedFor = null; }
+  const running = ["running", "paused", "confirmingCancel"].includes(status);
+  if (status !== "review" && !filling && !running) { selected = new Set(); selectedFor = null; }
 
   // what each grid cell shows: the live test, or (filling in) the finished session's record
   const stateOf = (trial) => fill?.record.tests.find((t) => t.trial === trial);
@@ -152,6 +154,8 @@ function render() {
   drawControls(view);
   drawGrid(trackHTML(eye, plan, active, status, look, !busy && (status === "review" || filling)));
   showTraces(sessionId || active?.testId, active?.attempts);       // the gaze graphs under the grid
+  markTraces({ now: ["running", "paused"].includes(status) && active.pauseReason !== "rest" ? active.trial : null, paused: status === "paused",
+    repeating: view.retaking, selected, canPick: running || status === "review" || filling, later: running, toggle: tick });
 }
 
 /** The status card: a pill, a heading, one or two sentences, and four numbers. */
@@ -274,6 +278,7 @@ function drawControls({ active, h, status, filling, retaking, offline, stateOf }
   const note = filling ? (!n ? "Tick tests in the grid to run them now."
       : (fillMode() === "followup" ? "A follow-up session with only the ticked tests, linked to this one." : "New attempts go in this session's folder. Earlier files are kept.")
         + (redo ? ` ${plural(redo, "ticked test")} ${redo === 1 ? "is" : "are"} already recorded and will be redone.` : ""))
+    : live && n ? `${plural(n, "test")} added to repeat. ${n === 1 ? "It starts" : "They start"} ticked when ${retaking ? "these repeats are" : "the run is"} finished.`
     : status === "running" ? "Pause stops this test now; Resume runs it again from its beginning. Repeat starts it over as a new attempt."
     : status === "review" ? "Each repeat is saved as a new attempt (_a2). Earlier files are kept." : "";
   if ($("tNote").textContent !== note) $("tNote").textContent = note;
@@ -328,12 +333,17 @@ $("tEye").addEventListener("change", () => { render(); loadPlan(document.querySe
 $("tFillMode").addEventListener("change", () => render());
 $("tReason").addEventListener("change", () => { $("tReasonOther").hidden = $("tReason").value !== "other"; if (!$("tReasonOther").hidden) $("tReasonOther").focus(); });
 
-$("track").addEventListener("click", (e) => {
-  const cell = e.target.closest("button.cell");
-  if (!cell) return;
-  const n = Number(cell.dataset.trial);
+/** Ticks or unticks a test to run again (a grid cell, or the button in its enlarged graph). */
+function tick(n) {
   if (selected.has(n)) selected.delete(n); else selected.add(n);
   render();
+}
+/** The server took these: they are running now, so they aren't waiting any more. */
+function sent(trials) { for (const t of trials) selected.delete(t); render(); }
+
+$("track").addEventListener("click", (e) => {
+  const cell = e.target.closest("button.cell");
+  if (cell) tick(Number(cell.dataset.trial));
 });
 $("tClear").addEventListener("click", () => { selected = new Set(); render(); });
 
@@ -345,7 +355,9 @@ $("tMain").addEventListener("click", async () => {
     const reason = $("tReason").value === "other" ? $("tReasonOther").value.trim() : $("tReason").value;
     if (!reason) { toast("Choose a reason first", { bad: true }); $("tReason").focus(); return; }
     const mode = fillMode();
-    const ok = await send(`/api/tests/${encodeURIComponent(fill.id)}/fill`, { headset: h.id, trials: [...selected].sort((a, b) => a - b), reason, mode });
+    const trials = [...selected].sort((a, b) => a - b);
+    const ok = await send(`/api/tests/${encodeURIComponent(fill.id)}/fill`, { headset: h.id, trials, reason, mode });
+    if (ok) sent(trials);
     if (ok && mode === "followup") { toast("Follow-up session started"); location.hash = `#/p/${person.id}/test`; }   // moves to the new session's address
     else if (ok) toast("Session reopened. The ticked tests run now.");
     return;
@@ -364,9 +376,9 @@ $("tMain").addEventListener("click", async () => {
   if (ok && command === "session.end") { toast("Session ended. The headset is free."); location.hash = `#/p/${person.id}`; }
 });
 
-$("tRetake").addEventListener("click", () => {
-  const active = mine();
-  if (active && selected.size) send(`/api/headsets/${active.id}/command`, { command: "test.retake", trials: [...selected].sort((a, b) => a - b) });
+$("tRetake").addEventListener("click", async () => {
+  const active = mine(), trials = [...selected].sort((a, b) => a - b);
+  if (active && trials.length && await send(`/api/headsets/${active.id}/command`, { command: "test.retake", trials })) sent(trials);
 });
 
 $("tSkip").addEventListener("click", () => {
