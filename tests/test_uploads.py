@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import storage  # noqa: E402
+from conftest import doctor_sign_in  # noqa: E402
 from relay import uploads  # noqa: E402
 from relay.sample_trial import make_csv  # noqa: E402
 
@@ -25,7 +26,6 @@ def client(tmp_path, monkeypatch):
     import storage
     monkeypatch.setattr(storage, "DATA_DIR", tmp_path)
     monkeypatch.setattr(storage, "DB_PATH", tmp_path / "vfc.db")
-    monkeypatch.setattr(storage, "REPORTS", tmp_path / "reports")
     monkeypatch.setenv("VFC_UPLOAD_TOKEN", TOKEN)
     if "app" in sys.modules:
         app_module = importlib.reload(sys.modules["app"])
@@ -150,11 +150,14 @@ def test_participant_and_device_headers_are_kept_only_if_well_formed(client):
 
 
 def test_website_routes_need_sign_in(client):
+    doctor_sign_in(client)
+    storage.start_test("t9", "P001", "Quest", "dev-1", "left")       # the sample participant, given to doctor1
+    client.cookies.clear()
     post(client, make_csv(rows=40), test_id="t9")
     assert client.get("/api/tests/t9/trials").status_code == 401
     assert client.get("/api/tests/t9/trials/1/file").status_code == 401
     assert client.get("/api/trials/recent").status_code == 401
-    assert client.post("/api/login", json={"username": "admin", "password": "admin"}).status_code == 200
+    doctor_sign_in(client)
     listed = client.get("/api/tests/t9/trials").json()["trials"]
     assert [(t["trial"], t["samples"]) for t in listed] == [(1, 40)]
     assert client.get("/api/trials/recent").json()["trials"][0]["test_id"] == "t9"

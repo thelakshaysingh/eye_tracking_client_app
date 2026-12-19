@@ -28,24 +28,24 @@ Browser / Quest ─https/wss─> Worker "vfc-analyser" (src/entry.py, class Defa
   Files ≥ 128 KB (trial CSVs, report PDFs) are then emptied in memory; `datafiles.read_bytes()` fetches them from
   storage. Risk: if Cloudflare unloads the object in the ≤ 2 s between a headset message and the next save, that
   change is lost (an upload itself is saved before its reply is sent).
-- **Sign-in:** the `logins` table in vfc.db (also on the laptop now, so sign-ins survive a restart). The admin
-  user/password come from Worker secrets, applied at every start like credentials.json.
+- **Sign-in:** the `users` and `signins` tables in vfc.db (one sign-in per account; they survive a restart). The admin
+  makes the doctors' accounts at `/admin`. The admin's user/password come from Worker secrets, applied at every start like credentials.json.
 - **Times:** Cloudflare runs on UTC; `VFC_UTC_OFFSET_MIN = "330"` (wrangler.toml [vars]) keeps dates and test IDs in
   India time (`storage.local_now()`).
-- **Code copies:** `deploy/cloudflare/build_assets.py` (run by wrangler before dev/deploy) copies app.py, storage.py, datafiles.py
+- **Code copies:** `deploy/cloudflare/build_assets.py` (run by wrangler before dev/deploy) copies app.py, accounts.py, admin.py, storage.py, datafiles.py
   and relay/ into src/. The copies are gitignored; edit the originals.
 
 ## 1b. D1 (database vfc-db, binding DB)
 
 D1 holds a copy of the study tables (participants, tests, attempts, segments, events, trials), written after every
 change by src/d1_copy.py. The server itself reads and writes its own SQLite file in the Durable Object (same code as
-the laptop); D1 is for looking at the data and for later analysis. users, logins and headsets are not copied.
+the laptop); D1 is for looking at the data and for later analysis. users, signins, audit and headsets are not copied.
 Check that a new participant arrived:
 
 ```bash
 uv run pywrangler d1 execute vfc-db --remote --command "SELECT id, name, created_at FROM participants"
 ```
-or, signed in on the website, open `/api/d1-status` (rows per table in D1 and on the server).
+or, signed in as the admin, open `/api/d1-status` (rows per table in D1 and on the server).
 
 ## 2. Worker settings (dashboard → vfc-analyser → Settings → Variables and Secrets, type **Secret**)
 
@@ -54,6 +54,7 @@ or, signed in on the website, open `/api/d1-status` (rows per table in D1 and on
 | `VFC_ADMIN_USER` | admin |
 | `VFC_ADMIN_PASSWORD` | the password (a strong one: the site is public) |
 | `UPLOAD_TOKEN` | the `uploadToken` from Login_Screen `Assets/Resources/RemoteConfig.json`, so the current APK can upload |
+| `VFC_OLD_DATA_DOCTOR` (optional) | the doctor who gets the participants from before accounts; default doctor1 |
 
 `SESSION_SECRET` is no longer used (can be deleted). Locally, `uv run pywrangler dev` reads `.dev.vars`.
 
@@ -84,6 +85,6 @@ Workers Paid plan ($5/month) is likely needed.**
 
 ## 6. Files
 `src/entry.py` (Worker + VfcServer), `src/cloud_mirror.py` (data folder <-> storage), `datafiles.py` (reads big files),
-`storage.py` (DATA_DIR/credentials from env, `logins`, `local_now`), `app.py` (sign-ins in DB, report download as
+`storage.py` (DATA_DIR/credentials from env, `local_now`), `accounts.py` (sign-ins in DB), `app.py` (report download as
 bytes, /static mount only if present), `relay/uploads.py` (trial download as bytes), `relay/control.py` (test ID
 time), `wrangler.toml` (Durable Object binding + migration v1, [vars]), `deploy/cloudflare/build_assets.py`, `tests/cloudflare/test_cloud.py`.

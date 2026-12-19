@@ -131,6 +131,19 @@ class Mirror:
         rel = self._rel(path)
         return self.stubs[rel] if rel in self.stubs and Path(path).stat().st_size == 0 else None
 
+    def moved(self, old, new) -> None:
+        """A file was moved in memory: move its stored bytes too. Without this, sync() would save the new file from
+        its empty in-memory placeholder and delete the real bytes."""
+        a, b = self._rel(old), self._rel(new)
+        if a not in self.seen:                    # never saved yet: the next sync() saves it at its new place
+            return
+        self._forget(b)
+        self.sql("UPDATE vfc_file_parts SET path = ? WHERE path = ?", b, a)
+        self.sql("UPDATE vfc_files SET path = ? WHERE path = ?", b, a)
+        self.seen[b] = self.seen.pop(a)
+        if a in self.stubs:
+            self.stubs[b] = self.stubs.pop(a)
+
 
 class DoSql:
     """A Durable Object's ctx.storage.sql as the callable Mirror expects (Cloudflare only)."""

@@ -1,5 +1,7 @@
 """Routes that connect the website to real headsets (step 2). The website polls these; the headsets
-hold a WebSocket to /ws. Every website route needs a signed-in user.
+hold a WebSocket to /ws. Every website route needs a signed-in user; the ones about a participant or a session need
+the doctor they belong to (accounts.py). Headsets are shared: pairing and names are for everyone, but a session on a
+headset is shown to its own doctor only (hub.view).
 
     /ws?role=device&deviceId=...                  headset socket (PROTOCOL.md)          -> hub.py
     GET    /api/headsets                          paired headsets and what each is doing
@@ -27,6 +29,7 @@ from datetime import datetime
 
 from fastapi import APIRouter, HTTPException, Request, WebSocket
 
+import accounts
 import storage
 from . import protocol as p
 from . import uploads
@@ -36,6 +39,10 @@ from .hub import CommandError, HeadsetHub, PairError
 DIRECT_COMMANDS = {"test.pause", "test.resume", "test.skipTrial", "test.repeatTrial", "test.retake", "test.cancel",
                    "session.end"}
 EYES = ("left", "right", "both")
+# What the session's log says when a doctor pressed a button (19 Dec 2026), with who it was.
+PRESSED = {"test.pause": "paused", "test.resume": "resumed", "test.skipTrial": "test skipped", "test.repeatTrial": "test started over",
+           "test.retake": "chosen tests repeated", "test.cancel": "cancel pressed", "session.end": "end pressed"}
+IN_USE = "is in use by another doctor"
 
 
 def new_test_id(pid: str) -> str:
@@ -43,11 +50,13 @@ def new_test_id(pid: str) -> str:
     return f"{pid}-{storage.local_now():%Y%m%d-%H%M%S}-{secrets.token_hex(2)}"
 
 
-def create_router(hub: HeadsetHub, require_user) -> APIRouter:
+def create_router(hub: HeadsetHub) -> APIRouter:
     router = APIRouter()
 
-    def reply(error: str | None = None, **extra):
-        body = {"headsets": hub.views(), **extra}
+    require_user, require_doctor = accounts.require_user, accounts.require_doctor
+
+    def reply(user: dict, error: str | None = None, **extra):
+        body = {"headsets": hub.views(user), "user": user["username"], **extra}
         if error:
             body["error"] = error
         return body
@@ -66,75 +75,88 @@ def create_router(hub: HeadsetHub, require_user) -> APIRouter:
     # ----- headsets -----
     @router.get("/api/headsets")
     def list_headsets(request: Request):
-        require_user(request)
-        return reply()
+        user = require_user(request)
+        return reply(user)
 
     @router.post("/api/pair")
     async def pair(body: dict, request: Request):
-        require_user(request)
+        user = require_user(request)
         code = re.sub(r"\s", "", str(body.get("code", "")))
         if not re.fullmatch(r"\d{6}", code):
-            return reply("Enter all 6 digits")
+            return reply(user, "Enter all 6 digits")
         client = request.client.host if request.client else "unknown"
         try:
             device_id = await hub.pair(code, str(body.get("name") or ""), client)
         except PairError as err:
-            return reply(err.message)
-        return reply(paired=device_id)
+            return reply(user, err.message)
+        return reply(user, paired=device_id)
 
     @router.patch("/api/headsets/{device_id}")
     async def rename(device_id: str, body: dict, request: Request):
-        require_user(request)
+        user = require_user(request)
         name = " ".join(str(body.get("name", "")).split())[:40]
         if not name:
             raise HTTPException(400, "Enter a name")
         if not hub.store.rename(device_id, name):
             raise HTTPException(404, "No paired headset with that ID")
         await hub.send_info(device_id)                  # the headset shows its new name at once
-        return reply()
+        return reply(user)
 
     @router.delete("/api/headsets/{device_id}")
     async def unpair(device_id: str, request: Request):
-        require_user(request)
-        if not await hub.unpair(device_id):
+        user = require_user(request)
+        record = hub.store.get(device_id)
+        if record is None:
             raise HTTPException(404, "No paired headset with that ID")
-        return reply()
+        if hub.hidden_from(user, device_id) or (user["role"] == "admin" and hub.session_owner(device_id) is not None):
+            return reply(user, f"{record['name']} has a session open. Unpair it after that session ends")
+        await hub.unpair(device_id)
+        return reply(user)
 
     @router.post("/api/headsets/{device_id}/command")
     async def command(device_id: str, body: dict, request: Request):
-        require_user(request)
+        user = require_doctor(request)
         if hub.store.get(device_id) is None:
             raise HTTPException(404, "No paired headset with that ID")
         name = str(body.get("command", ""))
         if name not in DIRECT_COMMANDS:
             raise HTTPException(400, f'"{name}" is not a command the website can send')
+        if hub.hidden_from(user, device_id):
+            return reply(user, f"{hub.store.get(device_id)['name']} {IN_USE}")
         payload: dict = {"reason": "doctor"} if name == "test.cancel" else {}
         if name == "test.retake":
             run = hub.runs.get(device_id)
             in_plan = {item["trial"] for item in run.plan} if run else set()
             chosen = body.get("trials")
             if not isinstance(chosen, list) or not chosen or not all(isinstance(t, int) and t in in_plan for t in chosen):
-                return reply("Choose tests from this session to repeat")
+                return reply(user, "Choose tests from this session to repeat")
             payload = {"trials": list(dict.fromkeys(chosen))}          # no duplicates, order kept
+        run = hub.runs.get(device_id)                  # before the command: ending a session forgets it
         try:
             await hub.command(device_id, name, payload)
         except CommandError as err:
-            return reply(err.message)
-        return reply()
+            return reply(user, err.message)
+        if run:
+            storage.log_event(run.test_id, PRESSED[name], payload if name == "test.retake" else None, segment=run.segment,
+                              by=user["username"])
+            uploads.write_manifest(run.test_id)
+        return reply(user)
 
     @router.get("/api/trial-sets/current")
     def current_trial_set(request: Request, eye: str = "left"):
-        require_user(request)
+        require_doctor(request)
         if eye not in EYES:
             raise HTTPException(400, "eye must be left, right or both")
         return {"id": p.TRIAL_SET, "plan": p.plan_for(eye)}
 
     # ----- starting a test -----
-    def check_headset(device_id: str, pid: str):
+    def check_headset(user: dict, device_id: str, pid: str):
         """(record, username, None) when the headset can take this participant now, else (None, None, words)."""
         record = hub.store.get(device_id)
         if record is None:
             return None, None, "Choose a paired headset"
+        if hub.hidden_from(user, device_id):
+            return None, None, f"{record['name']} {IN_USE}. Choose another headset"
         username, problem = p.check_username(pid)
         if problem:
             return None, None, f"This participant ID can't be used on the headset: {problem}"
@@ -142,7 +164,7 @@ def create_router(hub: HeadsetHub, require_user) -> APIRouter:
             return None, None, f"{record['name']} is off or asleep"
         return record, username, None
 
-    async def to_test_room(device_id: str, record: dict, username: str) -> str | None:
+    async def to_test_room(user: dict, device_id: str, record: dict, username: str) -> str | None:
         """patient.assign (if the headset is at login) and wait for test/idle. Returns a problem in words, or None."""
         seen = hub.seen.get(device_id)
         state = (seen.state if seen else None) or {}
@@ -153,6 +175,8 @@ def create_router(hub: HeadsetHub, require_user) -> APIRouter:
                                             hub.settings.ready_timeout_s):
                 return f"{record['name']} didn't reach the test room. Check the headset"
         elif not (ready(state) and state.get("username") == username):
+            if hub.hidden_from(user, device_id):
+                return f"{record['name']} {IN_USE}. Choose another headset"
             who = state.get("username")
             return f"{record['name']} is busy{f' with {who}' if who else ''}. End that session first"
         return None
@@ -178,57 +202,54 @@ def create_router(hub: HeadsetHub, require_user) -> APIRouter:
 
     @router.post("/api/participants/{pid}/start")
     async def start(pid: str, body: dict, request: Request):
-        user = require_user(request)
-        person = storage.get_participant(pid)
-        if person is None:
-            raise HTTPException(404, "No participant with that ID")
+        user = require_doctor(request)
+        accounts.own_participant(user, pid)
         device_id, eye = str(body.get("headset", "")), body.get("eye")
         if hub.store.get(device_id) is None:
-            return reply("Choose a paired headset")
+            return reply(user, "Choose a paired headset")
         if eye not in EYES:
-            return reply("Choose left, right or both")
-        record, username, problem = check_headset(device_id, pid)
+            return reply(user, "Choose left, right or both")
+        record, username, problem = check_headset(user, device_id, pid)
         if problem:
-            return reply(problem)
+            return reply(user, problem)
         try:
-            problem = await to_test_room(device_id, record, username)
+            problem = await to_test_room(user, device_id, record, username)
             if problem:
-                return reply(problem)
-            test_id = await run_new_session(device_id, record, pid, eye, p.plan_for(eye), p.TRIAL_SET, by=user)
+                return reply(user, problem)
+            test_id = await run_new_session(device_id, record, pid, eye, p.plan_for(eye), p.TRIAL_SET, by=user["username"])
         except CommandError as err:
-            return reply(err.message)
-        return reply(testId=test_id)
+            return reply(user, err.message)
+        accounts.note("Session", f"Started a session for {pid} on {record['name']}", by=user["username"], target=pid)
+        return reply(user, testId=test_id)
 
     # ----- filling in a finished session (4 Dec 2026) -----
     @router.post("/api/tests/{test_id}/fill")
     async def fill(test_id: str, body: dict, request: Request):
-        user = require_user(request)
-        info, plan = storage.test_info(test_id), storage.plan_of(test_id)
-        if info is None:
-            raise HTTPException(404, "No session with that ID")
+        user = require_doctor(request)
+        info, plan = accounts.own_test(user, test_id), storage.plan_of(test_id)
         if not plan:
-            return reply("Sessions from before 2 Dec 2026 have no plan, so they can't be filled in")
+            return reply(user, "Sessions from before 2 Dec 2026 have no plan, so they can't be filled in")
         pid = info["participant_id"]
         mode = body.get("mode", "reopen")
         if mode not in ("reopen", "followup"):
-            return reply("mode must be reopen or followup")
+            return reply(user, "mode must be reopen or followup")
         in_plan = [item["trial"] for item in plan]
         chosen = body.get("trials")
         if not isinstance(chosen, list) or not chosen or not all(isinstance(t, int) and t in in_plan for t in chosen):
-            return reply("Choose tests from this session")
+            return reply(user, "Choose tests from this session")
         chosen = [t for t in in_plan if t in chosen]                        # plan order, no duplicates
         reason = " ".join(str(body.get("reason") or "").split())[:200]
         if not reason:
-            return reply("Give a reason for filling in")
+            return reply(user, "Give a reason for filling in")
         if any(run.test_id == test_id for run in hub.runs.values()):
-            return reply("This session is still open on a headset. Use Repeat selected there")
+            return reply(user, "This session is still open on a headset. Use Repeat selected there")
         busy = storage.open_segment_of(test_id)
         if busy:
-            return reply(f"Being filled in on {busy['headset']} since {busy['opened_at'][11:16]}")
+            return reply(user, f"Being filled in on {busy['headset']} since {busy['opened_at'][11:16]}")
         device_id = str(body.get("headset", ""))
-        record, username, problem = check_headset(device_id, pid)
+        record, username, problem = check_headset(user, device_id, pid)
         if problem:
-            return reply(problem)
+            return reply(user, problem)
         seen = hub.seen.get(device_id)
         app_version = seen.app_version if seen else None
         trial_set = info.get("trial_set") or p.TRIAL_SET
@@ -239,26 +260,27 @@ def create_router(hub: HeadsetHub, require_user) -> APIRouter:
             eyes = {item["eye"] for item in new_plan}
             eye = "both" if len(eyes) > 1 else eyes.pop()
             try:
-                problem = await to_test_room(device_id, record, username)
+                problem = await to_test_room(user, device_id, record, username)
                 if problem:
-                    return reply(problem)
+                    return reply(user, problem)
                 new_id = await run_new_session(device_id, record, pid, eye, new_plan, trial_set,
-                                               by=user, follows=test_id, reason=reason)
+                                               by=user["username"], follows=test_id, reason=reason)
             except CommandError as err:
-                return reply(err.message)
+                return reply(user, err.message)
             storage.log_event(test_id, "follow-up session started",
-                              {"followUp": new_id, "tests": [p.file_label(i) for i in items], "reason": reason}, by=user)
+                              {"followUp": new_id, "tests": [p.file_label(i) for i in items], "reason": reason}, by=user["username"])
             uploads.write_manifest(test_id)
-            return reply(testId=new_id, follows=test_id)
+            accounts.note("Session", f"Started a follow-up session for {pid} on {record['name']}", by=user["username"], target=pid)
+            return reply(user, testId=new_id, follows=test_id)
 
         segment = None
         try:
-            problem = await to_test_room(device_id, record, username)
+            problem = await to_test_room(user, device_id, record, username)
             if problem:
-                return reply(problem)
-            segment = storage.open_segment(test_id, device_id, record["name"], app_version, user, reason, chosen)
+                return reply(user, problem)
+            segment = storage.open_segment(test_id, device_id, record["name"], app_version, user["username"], reason, chosen)
             if segment is None:
-                return reply("Someone else just reopened this session")
+                return reply(user, "Someone else just reopened this session")
             resume = {"attempts": {str(t): n for t, n in storage.last_attempts(test_id).items()}}
             await hub.command(device_id, "test.configure", {"testId": test_id, "eye": info["eye"], "trialSetId": trial_set,
                                                            "trials": len(plan), "plan": plan, "resume": resume})
@@ -269,7 +291,7 @@ def create_router(hub: HeadsetHub, require_user) -> APIRouter:
                 with contextlib.suppress(CommandError):
                     await hub.command(device_id, "session.end", {})
                 storage.close_segment(test_id, segment, "interrupted", "the headset app can't reopen sessions")
-                return reply(f"Update the app on {record['name']}: this version can't reopen a session")
+                return reply(user, f"Update the app on {record['name']}: this version can't reopen a session")
             hub.begin_run(device_id, test_id, pid, info["eye"], len(plan), plan, segment=segment,
                           attempts=storage.outcomes_by_trial(test_id), finished=info["outcome"] or "completed")
             await hub.command(device_id, "test.retake", {"trials": chosen})
@@ -279,8 +301,9 @@ def create_router(hub: HeadsetHub, require_user) -> APIRouter:
                 run = hub.runs.get(device_id)
                 if run and run.test_id == test_id:
                     hub.runs.pop(device_id, None)
-            return reply(err.message)
+            return reply(user, err.message)
         uploads.write_manifest(test_id)
-        return reply(testId=test_id, segment=segment)
+        accounts.note("Session", f"Reopened a session of {pid} on {record['name']}", by=user["username"], target=pid)
+        return reply(user, testId=test_id, segment=segment)
 
     return router

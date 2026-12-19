@@ -16,6 +16,7 @@ Worker settings (dashboard: Settings -> Variables and Secrets, or .dev.vars for 
   VFC_ADMIN_USER, VFC_ADMIN_PASSWORD  secrets: the sign-in (applied at every start, like credentials.json)
   UPLOAD_TOKEN                        secret: the shared upload token (optional; paired headsets use their own)
   DB                                  D1 binding (wrangler.toml): gets a copy of participants, tests, trials (d1_copy.py)
+  VFC_OLD_DATA_DOCTOR                 optional: who gets the participants from before doctor accounts (default doctor1)
   VFC_UTC_OFFSET_MIN                  var in wrangler.toml: 330 = India time for dates and test IDs
 """
 import asyncio
@@ -67,6 +68,9 @@ class VfcServer(DurableObject):
             return
         os.environ["VFC_DATA_DIR"] = DATA_DIR
         os.environ["VFC_UTC_OFFSET_MIN"] = setting(self.env, "VFC_UTC_OFFSET_MIN") or "330"
+        os.environ["VFC_ZIP_REPORTS_MB"] = "15"        # a session ZIP is built in memory, and this object has 128 MB
+        if setting(self.env, "VFC_OLD_DATA_DOCTOR"):
+            os.environ["VFC_OLD_DATA_DOCTOR"] = setting(self.env, "VFC_OLD_DATA_DOCTOR")
         token = setting(self.env, "UPLOAD_TOKEN")
         if token:
             os.environ["VFC_UPLOAD_TOKEN"] = token
@@ -84,7 +88,7 @@ class VfcServer(DurableObject):
         restored = self.mirror.restore()
         datafiles.use(self.mirror)
 
-        import app as server         # runs storage.seed_if_empty() and close_open_segments() on the restored data
+        import app as server         # runs accounts.prepare() and close_open_segments() on the restored data
 
         self.server = server
         self.mirror.sync()
@@ -107,12 +111,13 @@ class VfcServer(DurableObject):
                     print(f"[vfc] D1 copy failed: {err}", flush=True)
 
     async def d1_status(self, request):
-        """GET /api/d1-status (signed in): rows per table in D1 and in the server's database."""
-        import storage
+        """GET /api/d1-status (the admin only): rows per table in D1 and in the server's database."""
+        import accounts
         cookie = SimpleCookie(request.headers.get("cookie") or "")
         token = cookie["session"].value if "session" in cookie else None
-        if not storage.login_user(token):
-            return Response(json.dumps({"detail": "Sign in first"}), status=401, headers={"content-type": "application/json"})
+        user = accounts.signed_in(token)
+        if not user or user["role"] != "admin":
+            return Response(json.dumps({"detail": "Sign in as the admin first"}), status=401, headers={"content-type": "application/json"})
         if self.d1 is None:
             body = {"d1": "not connected: add the D1 binding DB in wrangler.toml"}
         else:

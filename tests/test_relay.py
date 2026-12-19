@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from conftest import doctor_sign_in  # noqa: E402
 from relay.sample_trial import make_csv  # noqa: E402
 from simulator.headset import FakeHeadset  # noqa: E402
 
@@ -29,7 +30,6 @@ def client(tmp_path, monkeypatch):
     import storage
     monkeypatch.setattr(storage, "DATA_DIR", tmp_path)
     monkeypatch.setattr(storage, "DB_PATH", tmp_path / "vfc.db")
-    monkeypatch.setattr(storage, "REPORTS", tmp_path / "reports")
     monkeypatch.setenv("VFC_UPLOAD_TOKEN", SHARED_TOKEN)
     app_module = importlib.reload(sys.modules["app"]) if "app" in sys.modules else importlib.import_module("app")
     app_module.hub.settings.reply_timeout_s = 2
@@ -40,7 +40,7 @@ def client(tmp_path, monkeypatch):
 
 
 def sign_in(c):
-    assert c.post("/api/login", json={"username": "admin", "password": "admin"}).status_code == 200
+    doctor_sign_in(c)
 
 
 def wait_until(check, timeout=5.0, what="condition"):
@@ -240,17 +240,17 @@ def test_full_left_eye_test_with_uploads(client):
         assert {t["device_id"] for t in trials} == {sim.device_id}
         assert {t["eye_occluded"] for t in trials} == {"right"}
 
-        # Folder convention: data/uploads/<ID>_<Name>/<YYYY-MM-DD_HH-MM-SS>/<eye tested>_t<NN>.csv (test 1-12)
+        # Folder convention: data/doctors/<username>/<ID>/<YYYY-MM-DD_HH-MM-SS>/<eye tested>_t<NN>.csv (test 1-12)
         import storage
         d, t = test_id.split("-")[1:3]
         session = f"{d[:4]}-{d[4:6]}-{d[6:]}_{t[:2]}-{t[2:4]}-{t[4:]}"
         with storage.get_connection() as conn:
             paths = [r[0] for r in conn.execute("SELECT path FROM trials WHERE test_id = ? ORDER BY trial", (test_id,))]
-        assert paths == [f"uploads/{pid}_Test-Person/{session}/left_{k}_{n}.csv" for k in ("sm", "sa") for n in range(1, 7)], paths[:2]
+        assert paths == [f"doctors/doctor1/{pid}/{session}/left_{k}_{n}.csv" for k in ("sm", "sa") for n in range(1, 7)], paths[:2]
         with storage.get_connection() as conn:
             kinds = [r[0] for r in conn.execute("SELECT kind FROM trials WHERE test_id = ? ORDER BY trial", (test_id,))]
         assert kinds == ["smooth"] * 6 + ["saccadic"] * 6
-        assert (storage.DATA_DIR / "uploads" / f"{pid}_Test-Person" / session / ".testid").read_text().strip() == test_id
+        assert (storage.DATA_DIR / "doctors" / "doctor1" / pid / session / ".testid").read_text().strip() == test_id
         assert all((storage.DATA_DIR / p).is_file() for p in paths)
         assert client.get(f"/api/tests/{test_id}/trials/1/file").content.startswith(b"t_ms,trial")
 
@@ -398,7 +398,7 @@ def test_skipped_and_chosen_tests_are_repeated_in_the_same_session(client):
             {"attempt": 2, "outcome": "ok", "file": "left_sm_1_a2.csv", "segment": 1}
         assert t5["final"]["file"] == "left_sm_5_a2.csv" and t5["attempts"][0]["file"] == "left_sm_5.csv"
         assert [a["phase"] for a in t5["attempts"]] == ["main", "retake"]
-        folder = storage.DATA_DIR / "uploads" / f"{pid}_Test-Person"
+        folder = storage.DATA_DIR / "doctors" / "doctor1" / pid
         manifest = json.loads(next(folder.glob("*/session.json")).read_text())
         assert manifest["testId"] == test_id and manifest["tests"][0]["final"]["attempt"] == 2
 
@@ -483,9 +483,13 @@ def test_file_labels_and_old_trajectory_names(client):
 
 def test_gaze_trace_for_the_graphs(client):
     """GET .../trace: the tested eye's gaze in degrees, matched to the trajectory row; lost gaze is null."""
+    import storage
     from relay.uploads import gaze_trace
     text = make_csv(rows=70, trial=1, bad_fraction=0.2).encode()
     auth = {"Authorization": f"Bearer {SHARED_TOKEN}"}
+    doctor_sign_in(client)
+    storage.start_test("trace-1", participant(client), "Quest", "dev-1", "left")
+    client.cookies.clear()
     assert client.post("/api/tests/trace-1/trials/1", content=text, headers=auth).status_code == 200
     assert client.get("/api/tests/trace-1/trials/1/trace").status_code == 401
     sign_in(client)

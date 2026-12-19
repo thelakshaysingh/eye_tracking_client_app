@@ -12,10 +12,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "deploy" / "cloudflare" / "src"))
+sys.path.insert(0, str(ROOT / "deploy" / "cloudflare" / "src"))      # cloud_mirror, d1_copy
+sys.path.insert(0, str(ROOT / "tests"))
+sys.path.insert(0, str(ROOT))                                        # first: the originals, not src/'s generated copies
 
 import datafiles  # noqa: E402
+from conftest import doctor_sign_in  # noqa: E402
 from cloud_mirror import Mirror  # noqa: E402
 from relay.sample_trial import make_csv  # noqa: E402
 
@@ -49,7 +51,6 @@ def boot(folder: Path, do_storage, monkeypatch, keep_in_memory=1024):
     datafiles.use(mirror)
     monkeypatch.setattr(storage, "DATA_DIR", folder)
     monkeypatch.setattr(storage, "DB_PATH", folder / "vfc.db")
-    monkeypatch.setattr(storage, "REPORTS", folder / "reports")
     monkeypatch.setenv("VFC_UPLOAD_TOKEN", TOKEN)
     monkeypatch.setenv("VFC_UTC_OFFSET_MIN", "330")
     app_module = importlib.reload(sys.modules["app"]) if "app" in sys.modules else importlib.import_module("app")
@@ -94,6 +95,32 @@ def test_files_survive_a_restart_and_big_ones_leave_memory(tmp_path, do_storage)
     assert not (tmp_path / "c" / "vfc.db").exists()
 
 
+def test_old_recordings_move_to_the_doctors_folder_without_losing_bytes(tmp_path, do_storage, monkeypatch):
+    """Cloudflare holds big files only in storage: the one-time move to doctor1 must take the stored bytes along."""
+    import accounts
+    import storage
+    a, big = tmp_path / "a", b"t_ms\n" + b"1\n" * 3000
+    old = a / "uploads" / "P001_Some-Name" / "2026-12-02_10-00-00"
+    (a / "reports" / "P001").mkdir(parents=True)
+    old.mkdir(parents=True)
+    (old / "left_t01.csv").write_bytes(big)
+    (old / "session.json").write_text("{}")
+    (a / "reports" / "P001" / "scan.pdf").write_bytes(PDF)
+    Mirror(do_storage, a, keep_in_memory=1024).sync()
+
+    _, mirror = boot(tmp_path / "b", do_storage, monkeypatch, keep_in_memory=1024)
+    accounts.create_user("doctor1", "made-up-pass-1")
+    home = storage.DATA_DIR / "doctors" / "doctor1" / "P001"
+    assert datafiles.read_bytes(home / "2026-12-02_10-00-00" / "left_t01.csv") == big
+    mirror.sync()
+    mirror.sync()
+    m = Mirror(do_storage, tmp_path / "c", keep_in_memory=1024)                     # loaded again by Cloudflare
+    m.restore()
+    home = tmp_path / "c" / "doctors" / "doctor1" / "P001"
+    assert m.read(home / "2026-12-02_10-00-00" / "left_t01.csv") == big and m.read(home / "reports" / "scan.pdf") == PDF
+    assert not [r for r in do_storage("SELECT path FROM vfc_files") if r["path"].startswith(("uploads/", "reports/"))]
+
+
 def test_files_bigger_than_one_storage_row(tmp_path, do_storage, monkeypatch):
     import cloud_mirror
     monkeypatch.setattr(cloud_mirror, "CHUNK", 1000)
@@ -110,10 +137,12 @@ def test_files_bigger_than_one_storage_row(tmp_path, do_storage, monkeypatch):
 
 def test_the_whole_server_keeps_its_data_when_cloudflare_restarts_it(tmp_path, do_storage, monkeypatch):
     c, mirror = boot(tmp_path / "first", do_storage, monkeypatch)
-    assert c.post("/api/login", json={"username": "admin", "password": "admin"}).status_code == 200
+    import storage
+    doctor_sign_in(c)
     cookie = c.cookies.get("session")
     pid = c.post("/api/participants", json={"name": "Cloud Person", "gender": "Other", "age": 41}).json()["participant"]["id"]
     assert c.put(f"/api/participants/{pid}/reports/scan.pdf", content=PDF).json()["error"] is None
+    storage.start_test("cloud-t1", pid, "Quest", "dev-1", "left")
     csv_text = make_csv(rows=200)
     r = c.post("/api/tests/cloud-t1/trials/1?attempt=1", content=gzip.compress(csv_text.encode()),
                headers={"Authorization": f"Bearer {TOKEN}"})
@@ -122,18 +151,18 @@ def test_the_whole_server_keeps_its_data_when_cloudflare_restarts_it(tmp_path, d
 
     c2, mirror2 = boot(tmp_path / "second", do_storage, monkeypatch)                # a fresh, empty data folder
     c2.cookies.set("session", cookie)                                                # still signed in
-    assert c2.get("/api/me").json() == {"user": "admin"}
+    assert c2.get("/api/me").json()["user"] == "doctor1"
     profile = c2.get(f"/api/participants/{pid}").json()
     assert profile["participant"]["name"] == "Cloud Person"
     assert [(x["name"], x["bytes"]) for x in profile["reports"]] == [("scan.pdf", len(PDF))]
     assert c2.get(f"/api/participants/{pid}/reports/scan.pdf").content == PDF
-    stub = next((tmp_path / "second" / "reports").rglob("scan.pdf"))
+    stub = next((tmp_path / "second" / "doctors").rglob("scan.pdf"))
     assert stub.stat().st_size == 0                                                  # the PDF is not held in memory
     download = c2.get("/api/tests/cloud-t1/trials/1/file")
     assert download.status_code == 200 and download.content == csv_text.encode()
     assert c2.delete(f"/api/participants/{pid}/reports/scan.pdf").json()["reports"] == []
     mirror2.sync()
-    assert do_storage("SELECT path FROM vfc_files WHERE path LIKE 'reports/%'") == []
+    assert do_storage("SELECT path FROM vfc_files WHERE path LIKE '%/reports/%'") == []
 
 
 def test_times_are_lab_time_on_cloudflare(monkeypatch):

@@ -45,8 +45,8 @@ def main():
     if name.endswith(".local"):
         print(f"  Or by name:        http://{name}:{PORT}")
     print(f"  Upload token:      {upload_token()}")
-    print("\n  Everyone on this Wi-Fi can reach the login page. Change the admin password first:")
-    print("      python3 tools/set_password.py")
+    print("\n  Everyone on this Wi-Fi can reach the sign-in page, and http:// is not encrypted: use made-up accounts here.")
+    print("  The admin's password is in credentials.json (copy credentials.example.json); the admin creates the doctors.")
     print("  Press Ctrl+C to stop.\n")
     uvicorn.run("app:app", host="0.0.0.0", port=PORT, app_dir=str(HERE))
 

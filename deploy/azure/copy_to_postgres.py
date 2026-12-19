@@ -4,7 +4,7 @@
 
 Made-up participant data only: real data needs ethics and data-protection approval before it goes to a cloud server.
 Rows that are already there (same primary key) are left as they are, so it is safe to run twice.
-The trial CSV files are not in the database: copy data/uploads/ and data/reports/ to the server's VFC_DATA_DIR.
+The trial CSV files and reports are not in the database: copy data/doctors/ and data/uploads/ to the server's VFC_DATA_DIR.
 """
 import sqlite3
 import sys
@@ -53,9 +53,22 @@ def main():
             print(f"{table}: {copied} of {len(rows)} rows copied" + (f", {len(refused)} refused" if refused else ""))
             for line in refused[:5]:
                 print("   ", line)
+        # The account log gets new numbers here: the server may already have lines of its own with the same ones.
+        if "audit" in have:
+            lines, copied = source.execute("SELECT at, by_user, action, target, details FROM audit ORDER BY id").fetchall(), 0
+            there = {tuple(r) for r in target.execute("SELECT at, by_user, action, target, details FROM audit").fetchall()}
+            for line in lines:
+                if tuple(line) not in there:
+                    target.execute("INSERT INTO audit (at, by_user, action, target, details) VALUES (?, ?, ?, ?, ?)", tuple(line))
+                    copied += 1
+            print(f"audit: {copied} of {len(lines)} rows copied" + (f", {len(lines) - copied} already there" if copied < len(lines) else ""))
+        # the highest participant number given: never lower than in the database that was copied
+        if "counters" in have:
+            highest = source.execute("SELECT MAX(value) FROM counters WHERE name = 'participant'").fetchone()[0] or 0
+            target.execute("UPDATE counters SET value = ? WHERE name = 'participant' AND value < ?", (highest, highest))
         # events.id is generated: move the counter past the copied ids
-        target.execute("SELECT setval(pg_get_serial_sequence('events', 'id'), COALESCE((SELECT MAX(id) FROM events), 0) + 1, false)")
-        target.execute("SELECT setval(pg_get_serial_sequence('users', 'id'), COALESCE((SELECT MAX(id) FROM users), 0) + 1, false)")
+        for table in ("events", "users"):
+            target.execute(f"SELECT setval(pg_get_serial_sequence('{table}', 'id'), COALESCE((SELECT MAX(id) FROM {table}), 0) + 1, false)")
 
 
 if __name__ == "__main__":

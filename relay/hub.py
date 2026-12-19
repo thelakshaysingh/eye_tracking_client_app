@@ -385,6 +385,63 @@ class HeadsetHub:
             raise CommandError(reply["payload"].get("code", "error"), reply["payload"].get("message") or "The headset refused")
 
     # ------------------------------------------------------------------
+    # Whose session is open (doctor accounts, 19 Dec 2026)
+    # ------------------------------------------------------------------
+    def session_participant(self, device_id: str) -> Optional[str]:
+        """The participant on this headset now: from the session the server runs, or from what the headset reports
+        (after a server restart the server has no run, but the headset may still be in the test room)."""
+        run = self.runs.get(device_id)
+        if run:
+            return run.participant
+        state = self.seen.get(device_id, Seen()).state
+        return state.get("username") if state and state["scene"] != "login" else None
+
+    def session_owner(self, device_id: str, doctors: Optional[dict[str, str]] = None) -> Optional[str]:
+        """The doctor whose participant is on this headset ('' = a participant without a doctor). None: nobody is on it,
+        or a name typed on the headset that isn't a participant here."""
+        pid = self.session_participant(device_id)
+        if not pid:
+            return None
+        if doctors is not None:
+            return doctors.get(pid)
+        person = storage.get_participant(pid)
+        return person["doctor"] if person else None
+
+    def hidden_from(self, user: dict[str, Any], device_id: str, doctors: Optional[dict[str, str]] = None) -> bool:
+        owner = self.session_owner(device_id, doctors)
+        return user["role"] == "doctor" and owner is not None and owner != user["username"]
+
+    async def end_session(self, device_id: str) -> Optional[str]:
+        """The admin ends whatever session is open here. Returns a problem in words, or None. Recorded tests are kept."""
+        run = self.runs.get(device_id)
+        if not self.is_online(device_id):              # it can't hear us: close the session on the server
+            self.runs.pop(device_id, None)
+            if run:
+                if run.segment == 1 and not run.finished:
+                    storage.finish_test(run.test_id, "cancelled", " ".join(run.result_list()))
+                storage.close_segment(run.test_id, run.segment, "interrupted", "ended by the admin while the headset was offline")
+                uploads.write_manifest(run.test_id)
+            if device_id in self.seen:
+                self.seen[device_id].state = None      # what it last said is over; it reports again when it is back
+            return None
+        for _ in range(2):                             # stopping repeats leads back to review, which still has to be ended
+            state = self.seen.get(device_id, Seen()).state
+            if not state or state["scene"] == "login":
+                return None
+            allowed = p.allowed_commands(state["scene"], state["status"])
+            step = next((c for c in ("session.end", "test.cancel") if c in allowed), None)
+            if step is None:
+                return "The headset can't end the session at this moment. Try again in a few seconds"
+            try:
+                await self.command(device_id, step, {"reason": "doctor"} if step == "test.cancel" else {})
+            except CommandError as err:
+                return err.message
+            await self.wait_for_state(device_id, lambda s, cancelling=step == "test.cancel": s["scene"] == "login" or (cancelling and s["status"] == "review"),
+                                      self.settings.reply_timeout_s)
+        state = self.seen.get(device_id, Seen()).state
+        return None if not state or state["scene"] == "login" else "The headset didn't end the session. Try again"
+
+    # ------------------------------------------------------------------
     # What the website shows
     # ------------------------------------------------------------------
     def view(self, record: dict[str, Any]) -> dict[str, Any]:
@@ -418,5 +475,24 @@ class HeadsetHub:
             "allowed": [c for c in allowed if c != "ping"],
         }
 
-    def views(self) -> list[dict[str, Any]]:
-        return [self.view(r) for r in self.store.all()]
+    # What a session is about. Blank for everyone but its own doctor.
+    PRIVATE = {"pauseReason": None, "participant": None, "eye": None, "trial": 0, "total": 0, "testId": None, "results": [],
+               "plan": [], "phase": None, "attempt": None, "attempts": {}, "allowed": []}
+
+    def views(self, user: dict[str, Any]) -> list[dict[str, Any]]:
+        """The headsets as this user may see them. Another doctor's session shows only as status "inUse"; the admin sees
+        whose session it is, the participant's ID and how far it is."""
+        doctors = storage.doctors_by_participant()
+        out = []
+        for record in self.store.all():
+            view, device_id = self.view(record), record["device_id"]
+            if user["role"] == "admin":
+                live = {k: view[k] for k in ("participant", "trial", "total", "pauseReason")}
+                owner = self.session_owner(device_id, doctors)
+                if owner is None:
+                    live["participant"] = None         # a name typed on the headset: not one of our IDs
+                view = {**view, **self.PRIVATE, **live, "doctor": owner}
+            elif self.hidden_from(user, device_id, doctors):
+                view = {**view, **self.PRIVATE, "status": "inUse"}
+            out.append(view)
+        return out

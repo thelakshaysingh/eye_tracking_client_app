@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import sqlite3
 
-# Copied: the study's data. Not copied: users and logins (password hashes, sign-in tokens) and headsets (device keys).
+# Copied: the study's data. Not copied: users, signins and audit (accounts), counters and headsets (device keys).
 TABLES = ["participants", "tests", "attempts", "segments", "events", "trials"]
 BATCH = 50
 

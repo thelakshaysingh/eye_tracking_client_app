@@ -30,6 +30,8 @@ __pycache__/
 .wrangler/
 dist/
 deploy/cloudflare/src/app.py
+deploy/cloudflare/src/accounts.py
+deploy/cloudflare/src/admin.py
 deploy/cloudflare/src/storage.py
 deploy/cloudflare/src/db.py
 deploy/cloudflare/src/datafiles.py

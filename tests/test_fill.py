@@ -71,14 +71,14 @@ def test_reopen_fills_skipped_tests_in_the_same_session(client):
         assert t2["final"]["file"] == "left_sm_2_a2.csv" and t2["final"]["segment"] == 2 and t2["final"]["recordedOn"]
         seg = rec["segments"]
         assert [(s["segment"], s["kind"], s["closedHow"]) for s in seg] == [(1, "main", "ended"), (2, "fill", "ended")]
-        assert seg[1]["reason"] == "Participant tired" and seg[1]["openedBy"] == "admin" and seg[1]["requested"] == [2, 9]
+        assert seg[1]["reason"] == "Participant tired" and seg[1]["openedBy"] == "doctor1" and seg[1]["requested"] == [2, 9]
         events = [e["event"] for e in rec["log"]]
         for wanted in ("session started", "main run completed", "session ended", "reopened to fill in",
                        "file received", "fill-in ended"):
             assert wanted in events, wanted
         assert events.index("reopened to fill in") < events.index("fill-in ended")
 
-        folder = storage.DATA_DIR / "uploads" / f"{pid}_Test-Person"
+        folder = storage.DATA_DIR / "doctors" / "doctor1" / pid
         session_dir = next(folder.iterdir())
         assert (session_dir / "left_sm_2_a2.csv").exists() and (session_dir / "left_sa_3_a2.csv").exists()
         manifest = json.loads((session_dir / "session.json").read_text())
@@ -119,7 +119,7 @@ def test_follow_up_session_runs_only_the_missing_tests_and_links_back(client):
         assert "follow-up session started" in [e["event"] for e in parent["log"]]
 
         with storage.get_connection() as conn:
-            folders = {r[0].split("/")[2] for r in conn.execute("SELECT path FROM trials")}
+            folders = {r[0].split("/")[3] for r in conn.execute("SELECT path FROM trials")}
         assert len(folders) == 2                                    # the follow-up has its own session folder
 
 

@@ -1,9 +1,3 @@
-CREATE TABLE IF NOT EXISTS users (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    username TEXT UNIQUE NOT NULL,
-    password_hash TEXT NOT NULL  -- bcrypt hash, as in storage.py
-);
-
 CREATE TABLE IF NOT EXISTS participants (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
@@ -13,7 +7,8 @@ CREATE TABLE IF NOT EXISTS participants (
     va_left TEXT,
     remarks TEXT,
     created_at TEXT NOT NULL,
-    updated_at TEXT
+    updated_at TEXT,
+    doctor TEXT NOT NULL DEFAULT ''   -- the doctor's username (19 Dec 2026)
 );
 
 CREATE TABLE IF NOT EXISTS tests (

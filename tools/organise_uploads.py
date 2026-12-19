@@ -1,9 +1,12 @@
 """Move uploaded trials of console tests into the folder convention (relay/uploads.py):
-    data/uploads/<ID>_<Name>/<YYYYMMDD-HHMMSS-xxxx>_<left|right>-eye_t<NN>_a<attempt>.csv
+    data/doctors/<username>/<ID>/<YYYY-MM-DD_HH-MM-SS>/<left|right>_<sm|sa>_<N>.csv
 and update their paths in data/vfc.db. Step 1 uploads (headset-made IDs such as test01-...) stay where they are.
 
     .venv/bin/python tools/organise_uploads.py           # show what would move (nothing changes)
     .venv/bin/python tools/organise_uploads.py --apply   # move the files and update the database
+
+Moving participants from before doctor accounts into doctor1's folder is done by the server itself at its start
+(storage.give_old_participants).
 
 Since 18 Dec 2026 --apply would also rename older left_t01..left_t12 files to left_sm_1..left_sa_6. Ayush chose to
 leave those as they are, so don't run it for that without asking.
@@ -17,7 +20,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import storage  # noqa: E402
-from relay.uploads import destination  # noqa: E402
+from relay.uploads import destination, folder_of  # noqa: E402
 
 
 def main(apply: bool) -> None:
@@ -26,6 +29,9 @@ def main(apply: bool) -> None:
         moved = 0
         for r in rows:
             old = storage.DATA_DIR / r["path"]
+            if storage.test_info(r["test_id"]) and folder_of(r["test_id"]) is None:
+                print(f"  its participant has no doctor yet, skipped: {r['path']}")
+                continue
             new = destination(r["test_id"], r["trial"], r["attempt"], r["eye_occluded"])
             if new == old:
                 continue

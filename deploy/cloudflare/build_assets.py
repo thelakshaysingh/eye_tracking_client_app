@@ -4,9 +4,10 @@
 
 1. The website, for Cloudflare's asset CDN:
      deploy/cloudflare/dist/index.html  <- static/index.html   (served at /)
+     deploy/cloudflare/dist/admin.html  <- static/admin/index.html   (served at /admin)
      deploy/cloudflare/dist/static/...  <- static/...          (the page links to /static/js/main.js etc.)
 2. The server code, which the Worker (src/entry.py) runs inside a Durable Object:
-     deploy/cloudflare/src/app.py, storage.py, db.py, datafiles.py, relay/  <- the same files at the repo top
+     deploy/cloudflare/src/app.py, accounts.py, admin.py, storage.py, db.py, datafiles.py, relay/  <- the same files at the repo top
    These copies are gitignored: always edit the originals.
 Only these files are copied: never data/, credentials.json, tests or .DS_Store.
 """
@@ -16,7 +17,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent                  # deploy/cloudflare: wrangler.toml, src/entry.py, dist/
 ROOT = HERE.parent.parent                               # the repo: app.py, relay/, static/ (shared with Azure)
 STATIC, DIST, SRC = ROOT / "static", HERE / "dist", HERE / "src"
-SERVER_FILES = ["app.py", "storage.py", "db.py", "datafiles.py"]   # db.py: storage imports it (SQLite here)
+SERVER_FILES = ["app.py", "accounts.py", "admin.py", "storage.py", "db.py", "datafiles.py"]   # db.py: storage imports it (SQLite here)
 SKIP = [".DS_Store", "*.zip", "*.map", "__pycache__", "*.pyc"]
 
 # Only files whose bytes differ are written, and nothing is deleted and recreated wholesale: `pywrangler dev` watches
@@ -55,9 +56,10 @@ def sync_tree(source: Path, target: Path) -> tuple[int, int]:
 def main():
     website, changed = sync_tree(STATIC, DIST / "static")
     changed += put(STATIC / "index.html", DIST / "index.html")
-    website += 1
-    for extra in DIST.iterdir():                                    # dist/ holds only index.html and static/
-        if extra.is_file() and extra.name != "index.html":
+    changed += put(STATIC / "admin" / "index.html", DIST / "admin.html")      # the asset CDN serves it at /admin
+    website += 2
+    for extra in DIST.iterdir():                                    # dist/ holds only these two pages and static/
+        if extra.is_file() and extra.name not in ("index.html", "admin.html"):
             extra.unlink()
             changed += 1
 

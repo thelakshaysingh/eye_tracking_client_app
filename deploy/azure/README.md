@@ -134,11 +134,12 @@ should print `{"ok":true}`. Open the address in a browser and sign in.
 ### 6. (Optional) bring over the made-up data from the laptop
 Copy the laptop's files and run the copy tool on the VM (it reads a copy of `vfc.db`, writes to PostgreSQL):
 ```bash
-rsync -av -e "ssh -i ~/Downloads/vfc-vm-key.pem" data/vfc.db data/uploads data/reports andrew@vfc.ayushvishwakarma.live:~/vfc-data/
+rsync -av -e "ssh -i ~/Downloads/vfc-vm-key.pem" data/vfc.db data/uploads data/reports data/doctors andrew@vfc.ayushvishwakarma.live:~/vfc-data/
 ```
+(`data/doctors` holds the recordings and reports once doctor accounts are in use; leave out a folder you don't have.)
 On the VM:
 ```bash
-sudo rsync -a ~/vfc-data/uploads ~/vfc-data/reports /var/lib/vfc/ && sudo chown -R vfc:vfc /var/lib/vfc
+sudo rsync -a --exclude vfc.db ~/vfc-data/ /var/lib/vfc/ && sudo chown -R vfc:vfc /var/lib/vfc
 ```
 ```bash
 sudo bash -c 'set -a; . /etc/vfc.env; cd /opt/vfc && .venv/bin/python deploy/azure/copy_to_postgres.py ~andrew/vfc-data/vfc.db' && sudo systemctl restart vfc
@@ -162,9 +163,13 @@ Pair it from the website as before.
 - **New code:** push it to the `azure-deploy` branch, then on the VM
   `cd ~/vfc && git pull && sudo bash deploy/azure/setup.sh <address>` (it reinstalls and restarts).
 - **Logs:** `journalctl -u vfc -f` (server), `journalctl -u caddy -f` (HTTPS).
-- **Change the sign-in:** edit `/etc/vfc.env`, then `sudo systemctl restart vfc`.
+- **Change the admin's sign-in:** edit `/etc/vfc.env`, then `sudo systemctl restart vfc`. An earlier admin account is disabled.
+- **Doctors:** the admin makes their accounts at `/admin`. Participants from before accounts go to `VFC_OLD_DATA_DOCTOR`
+  (default `doctor1`) when that account is made; their files then move to `/var/lib/vfc/doctors/doctor1/<ID>/`.
+  Back up `/var/lib/vfc` before the first start of this version: the older version can't find files after the move.
 - **Backups:** the database is backed up by Azure (7 days). The CSVs are only on the VM disk: copy them back now
-  and then with `rsync -av -e "ssh -i …" andrew@…:/var/lib/vfc/uploads/ data/uploads/`.
+  and then with `rsync -av -e "ssh -i …" andrew@…:/var/lib/vfc/doctors data-azure/`,
+  and the same for `/var/lib/vfc/uploads` and `/var/lib/vfc/reports` (files from before accounts). Keep them out of the laptop's own `data/`.
 - **Pausing:** stopping (deallocating) the VM keeps the static IP billed. Stopping the database pauses compute
   only and Azure restarts it after 7 days. With the free hours there is no reason to stop either.
 - **Laptop still works:** without `DATABASE_URL` the server uses `data/vfc.db` as before (`serve.py`).
@@ -201,7 +206,7 @@ az postgres flexible-server firewall-rule create -g vfc-rg -n vfc-db-test -r vfc
   rather than create `admin/admin`.
 - `deploy/azure/requirements-azure.txt`, `deploy/azure/` (setup.sh, vfc.service, Caddyfile, vfc.env.example),
   `deploy/azure/copy_to_postgres.py`.
-- Tests: 43 pass on SQLite, and the same 43 on PostgreSQL with `DATABASE_URL` pointing at a throwaway database (and
+- Tests: 92 pass on SQLite, and the same 92 on PostgreSQL with `DATABASE_URL` pointing at a throwaway database (and
   `VFC_ADMIN_USERNAME` / `VFC_ADMIN_PASSWORD` set to admin / admin).
 - Since 18 Dec 2026 both clouds live on one branch: Azure's files in `deploy/azure/`, Cloudflare's in `deploy/cloudflare/`;
   the server and website at the repo top are shared.

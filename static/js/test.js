@@ -207,6 +207,8 @@ function drawStatus({ active, h, status, filling, eye, total, done, ok, skipped,
   $("stateWord").textContent = title;
   $("finding").textContent = text;
   $("tRecord").hidden = !sessionId;
+  $("tDownload").hidden = !sessionId || !!active;         // not while it is open on a headset: it isn't complete yet
+  if (sessionId) $("tDownload").dataset.download = sessionId;
   if (sessionId) $("tRecord").href = `${sessionHref(person.id, sessionId)}/record`;
 
   const battery = h?.battery == null ? kpi("Battery", "—", "Unknown") : kpi("Battery", `${Math.round(h.battery * 100)}<small>%</small>`, h.battery < 0.3 ? "Charge soon" : "");
@@ -237,6 +239,7 @@ function drawControls({ active, h, status, filling, retaking, offline, stateOf }
   if (choosing && (!filling || n)) {
     if (!h) notice = "No headset is paired. Pair one on the Headsets page first.";
     else if (!h.online) notice = `${h.name} is off or asleep. Wake it, or choose another headset.`;
+    else if (h.status === "inUse") notice = `${h.name} is in use by another doctor. Choose another headset.`;
     else if (h.status !== "login" && h.participant !== person.id) notice = `${h.name} is busy with ${h.participant}. Choose another headset, or end that session first.`;
     blocked = !!notice;
   } else if (offline) notice = "The buttons come back when the headset does.";

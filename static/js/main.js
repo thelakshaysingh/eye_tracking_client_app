@@ -10,8 +10,10 @@
 //   #/p/P001/s/<testId>/record Its record and log, readable
 //   #/p/P001/fill/<testId>     Old address: goes to #/p/P001/s/<testId>?fill
 //   #/headsets         Pair and manage headsets
+//   #/password         Change password (the only screen while the admin asked the doctor to choose their own)
+// The admin has a page of their own, /admin (static/admin/): signing in here as the admin goes there.
 
-import { $, api, ask, countPeople, esc, hasSession, initTheme, pauseWord, sessionHref, setHTML, setTop, state, stopPolling, whenSignedOut } from "./core.js";
+import { $, api, ask, countPeople, esc, hasSession, initTheme, pauseWord, sessionHref, setHTML, setTop, signedOut, state, stopPolling, toast, whenSignedOut } from "./core.js";
 import * as form from "./form.js";
 import * as headsets from "./headsets.js";
 import * as home from "./home.js";
@@ -31,6 +33,7 @@ const routes = [
   [/^#\/p\/(P\d+)\/s\/([A-Za-z0-9_.-]+)\/record$/, "record", (m) => record.show(m[1], m[2])],
   [/^#\/p\/(P\d+)\/fill\/([A-Za-z0-9_.-]+)$/, "test", (m) => location.replace(`#/p/${m[1]}/s/${m[2]}?fill`)],
   [/^#\/headsets$/, "headsets", () => headsets.show()],
+  [/^#\/password$/, "password", () => showPassword()],
 ];
 
 function showScreen(name) {
@@ -43,6 +46,7 @@ let current = null;
 function route() {
   stopPolling();
   if (!state.user) { setTop(); document.title = "VFC Analyser"; showScreen("signin"); $("user").focus(); return; }
+  if (state.mustChange) { current = "password"; document.title = "VFC Analyser"; showScreen("password"); showPassword(); $("sidebar").hidden = true; return; }
   const hash = location.hash || "#/";
   for (const [pattern, name, show] of routes) {
     const m = hash.match(pattern);
@@ -77,40 +81,92 @@ window.addEventListener("hashchange", async () => {
 window.addEventListener("beforeunload", (e) => { if (current === "form" && form.isDirty()) e.preventDefault(); });
 
 // ---------------- signing in and out ----------------
+/** Remember who signed in. The admin goes to their own page; returns false then. */
+function setUser(me) {
+  if (me?.role === "admin") { location.replace("/admin"); return false; }
+  state.user = me?.user || null;
+  state.name = me?.name || "";
+  state.mustChange = !!me?.mustChange;
+  $("whoAmI").textContent = state.user ? `Signed in as ${state.user}` : "Account";
+  return true;
+}
+const signinError = (text) => { $("signinError").textContent = text; $("signinError").hidden = !text; };
+const agoWords = (s) => (s < 60 ? "less than a minute ago" : s < 120 ? "1 minute ago" : `${Math.floor(s / 60)} minutes ago`);
+
+const post = (body) => fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
+
 $("signinForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const username = $("user").value.trim(), password = $("pass").value;
-  const show = (text) => { $("signinError").textContent = text; $("signinError").hidden = !text; };
-  if (!username || !password) return show("Enter your username and password.");
+  if (!username || !password) return signinError("Enter your username and password.");
   $("signinBtn").setAttribute("aria-busy", "true");
-  const res = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ username, password }) }).catch(() => null);
+  let res = await post({ username, password });
+  if (res?.status === 409) {                         // one sign-in per account: it is open on another computer
+    const { quietSeconds } = await res.json();
+    if (await ask("Already signed in elsewhere", `${username} is signed in on another computer, active ${agoWords(quietSeconds)}. Sign in here and sign it out? A running test goes on.`,
+      "Sign in here", "Cancel")) res = await post({ username, password, takeover: true });
+    else { $("signinBtn").removeAttribute("aria-busy"); return; }
+  }
   $("signinBtn").removeAttribute("aria-busy");
-  if (!res) return show("Can't reach the server. Is app.py running?");
+  if (!res) return signinError("Can't reach the server. Is app.py running?");
   if (!res.ok) {
-    // Show the server's reason (wrong password, or sign-in not set up on Cloudflare), not always "wrong password".
+    // Show the server's reason (wrong password, disabled, blocked for 5 minutes), not always "wrong password".
     const detail = (await res.json().catch(() => ({}))).detail;
-    show(typeof detail === "string" ? detail : `Sign-in failed (error ${res.status}). Try again.`);
+    signinError(typeof detail === "string" ? detail : `Sign-in failed (error ${res.status}). Try again.`);
     $("pass").select();
     return;
   }
-  show("");
+  signinError("");
   $("pass").value = "";
-  state.user = (await res.json()).user;
+  if (!setUser(await res.json())) return;
   route();
   checkLive();
   refreshCounts();
 });
 
-$("signOut").addEventListener("click", async () => {
+async function signOut() {
   await api("POST", "/api/logout");
-  state.user = null;
+  setUser(null);
+  form.markClean();
   history.replaceState(null, "", "#/");
   currentHash = "#/";
   route();
+}
+$("signOut").addEventListener("click", signOut);
+$("pwSignOut").addEventListener("click", signOut);
+
+whenSignedOut((why) => {
+  for (const d of document.querySelectorAll("dialog[open]")) d.close();
+  setUser(null);
+  route();
+  if (why) signinError(why);
 });
 
-whenSignedOut(() => { state.user = null; route(); });
+// ---------------- changing the password ----------------
+function showPassword() {
+  setTop({ nav: "password" });
+  for (const id of ["pwOld", "pwNew", "pwAgain"]) $(id).value = "";
+  $("pwUser").value = state.user;                    // for the browser's password manager
+  $("pwError").hidden = true;
+  $("pwTitle").textContent = state.mustChange ? "Choose your own password" : "Change password";
+  $("pwSub").textContent = state.mustChange ? "The admin made the one you used just now. Replace it to go on." : `For the account ${state.user}.`;
+  $("pwSignOut").hidden = !state.mustChange;
+  $("pwOld").focus();
+}
+$("passwordForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const fail = (text, id) => { $("pwError").textContent = text; $("pwError").hidden = false; $(id).focus(); };
+  if ($("pwNew").value.length < 12) return fail("The new password needs at least 12 characters.", "pwNew");
+  if ($("pwNew").value !== $("pwAgain").value) return fail("The two new passwords differ.", "pwAgain");
+  const data = await api("POST", "/api/me/password", { current: $("pwOld").value, new: $("pwNew").value });
+  if (!data) return;
+  if (data.error) return fail(`${data.error}.`, /current password is wrong/.test(data.error) ? "pwOld" : "pwNew");
+  state.mustChange = false;
+  toast("Password changed");
+  if (location.hash === "#/password" || !location.hash) { history.replaceState(null, "", "#/"); currentHash = "#/"; }
+  route();
+  refreshCounts();
+});
 
 // ---------------- the "session running" banner (18 Dec 2026) ----------------
 // On every screen after sign-in, any session open on a headset (running, paused, resting, in review, or with the
@@ -123,9 +179,13 @@ const inTrial = (h) => ["running", "paused"].includes(h.status) && h.trial;
 
 let openBefore = "";
 async function checkLive() {
-  if (!state.user) { $("liveBanner").hidden = true; return; }
-  const hd = await fetch("/api/headsets").then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  if (!hd || !state.user) return;                  // a missed answer changes nothing: the next one is 3 s away
+  if (!state.user || state.mustChange) { $("liveBanner").hidden = true; return; }
+  const asked = state.user, res = await fetch("/api/headsets").catch(() => null);
+  if (state.user !== asked) return;
+  if (res?.status === 401) return signedOut(res);  // signed out, or this account was opened on another computer
+  const hd = res?.ok ? await res.json().catch(() => null) : null;
+  if (!hd || state.user !== asked) return;         // a missed answer changes nothing: the next one is 3 s away
+  if (hd.user !== state.user) { location.reload(); return; }       // another tab signed in with another account
   const live = hd.headsets.filter(hasSession), here = location.hash.split("?")[0];
   const away = live.filter((h) => here !== sessionHref(h.participant, h.testId));
   $("liveBanner").hidden = !away.length;
@@ -139,6 +199,7 @@ async function checkLive() {
   if (open !== openBefore) { openBefore = open; refreshCounts(); }        // a session opened or closed: "To fill in" may have changed
 }
 async function refreshCounts() {
+  if (state.mustChange) return;
   const pd = await fetch("/api/participants").then((r) => (r.ok ? r.json() : null)).catch(() => null);
   if (pd && state.user) countPeople(pd);
 }
@@ -157,8 +218,11 @@ document.addEventListener("keydown", (e) => {
   if (current === "home") $("homeQ").focus(); else { home.focusSearch(); location.hash = "#/"; }
 });
 const me = await fetch("/api/me").then((r) => (r.ok ? r.json() : null)).catch(() => null);
-state.user = me?.user || null;
-$("demoHint").hidden = !["localhost", "127.0.0.1"].includes(location.hostname);   // the demo account exists only on the laptop
-route();
-checkLive();
-if (state.user) refreshCounts();
+if (setUser(me)) {
+  route();
+  let why = "";
+  try { why = sessionStorage.getItem("vfc.why") || ""; sessionStorage.removeItem("vfc.why"); } catch (e) { /* storage blocked */ }
+  if (why && !state.user) signinError(why);          // the admin's page was signed out by another computer
+  checkLive();
+  if (state.user) refreshCounts();
+}

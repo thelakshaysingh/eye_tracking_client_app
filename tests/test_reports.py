@@ -8,6 +8,8 @@ from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from conftest import doctor_sign_in  # noqa: E402
+
 PDF = b"%PDF-1.4\n% made-up test report\n"
 
 
@@ -16,7 +18,6 @@ def client(tmp_path, monkeypatch):
     import storage
     monkeypatch.setattr(storage, "DATA_DIR", tmp_path)
     monkeypatch.setattr(storage, "DB_PATH", tmp_path / "vfc.db")
-    monkeypatch.setattr(storage, "REPORTS", tmp_path / "reports")
     monkeypatch.setenv("VFC_UPLOAD_TOKEN", "test-token")
     app_module = importlib.reload(sys.modules["app"]) if "app" in sys.modules else importlib.import_module("app")
     with TestClient(app_module.app) as c:
@@ -24,7 +25,7 @@ def client(tmp_path, monkeypatch):
 
 
 def new_participant(c):
-    assert c.post("/api/login", json={"username": "admin", "password": "admin"}).status_code == 200
+    doctor_sign_in(c)
     return c.post("/api/participants", json={"name": "Report Person", "gender": "Other", "age": 40}).json()["participant"]["id"]
 
 

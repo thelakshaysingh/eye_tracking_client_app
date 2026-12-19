@@ -8,6 +8,9 @@
     GET  /api/tests/{testId}/trials/{n}/trace           the gaze of one trial in degrees, for the graphs  (signed in)
     GET  /api/trials/recent                             the 50 newest uploads               (signed in)
     GET  /api/tests/{testId}/session                    the session record (session.json)  (signed in)
+    GET  /api/tests/{testId}/download                   everything about one session, as a ZIP (bundle.py)  (signed in)
+
+"Signed in" means: as the doctor the session's participant belongs to. Anyone else gets 404 (accounts.own_test).
 
 The headset has no login, so it proves itself with a token:  Authorization: Bearer <token>. Either:
   - its own device token from pairing (step 2). Then the test must be one the server started on THAT headset
@@ -15,21 +18,23 @@ The headset has no login, so it proves itself with a token:  Authorization: Bear
   - the shared upload token (step 1 apps): VFC_UPLOAD_TOKEN if set, else data/upload_token.txt. Any safe test ID.
     Kept so the current APK keeps working; remove once the Unity app pairs.
 
-Where files go (folder convention, 30 Nov 2026; file names by kind since 18 Dec 2026):
-  - a test started from the console: a folder per participant, in it a folder per session (one test), in it
-    one CSV per test run, named by the eye TESTED, the kind (sm smooth, sa saccadic) and its number, 1-6 (from the plan):
-        data/uploads/<ID>_<Name>/<YYYY-MM-DD_HH-MM-SS>/<left|right>_<sm|sa>_<N>.csv
-        e.g. data/uploads/P002_andrew/2026-12-02_10-15-00/left_sm_3.csv; trial 15 of a both-eyes test is right_sm_3.csv
+Where files go (doctor folders since 19 Dec 2026; file names by kind since 18 Dec 2026):
+  - a test started from the console: the doctor's folder, in it a folder per participant (the ID only, never the name),
+    in it a folder per session (one test), in it one CSV per test run, named by the eye TESTED, the kind (sm smooth,
+    sa saccadic) and its number, 1-6 (from the plan):
+        data/doctors/<username>/<ID>/<YYYY-MM-DD_HH-MM-SS>/<left|right>_<sm|sa>_<N>.csv
+        e.g. data/doctors/doctor1/P002/2026-12-02_10-15-00/left_sm_3.csv; trial 15 of a both-eyes test is right_sm_3.csv
+    The server chooses the folder: session -> participant -> doctor. The headset has no say in it.
     The session folder is when the test started (from its testId; if two tests start in the same second, the
     second gets the testId's 4-letter code added). A later attempt adds _a<attempt>: left_sa_3_a2.csv.
     Files from before 18 Dec 2026 keep their names (left_t01..left_t12); the trials table holds each file's path.
     session.json in the same folder lists every test, every attempt (skips too) and the attempt that counts.
     Tests started before 2 Dec 2026 have no stored plan and keep the old names (<eye>_t<trial>.csv).
-    The ID keeps two people with the same name apart; if a name is edited later the existing folder is reused.
-  - anything else (step 1 headset-made IDs such as test01-...): data/uploads/<testId>/t<NN>_a<attempt>.csv
+  - anything else (step 1 headset-made IDs such as test01-...): data/uploads/<testId>/t<NN>_a<attempt>.csv. These have
+    no participant, so no account sees them on the website.
 Every file is listed in the `trials` table of data/vfc.db (path relative to data/). Sending the same trial and
 attempt again replaces the earlier file, as the protocol says.
-Recordings are health data: keep data/uploads/ out of git (see .gitignore) and off public servers.
+Recordings are health data: keep data/ out of git (see .gitignore) and off public servers.
 """
 from __future__ import annotations
 
@@ -49,6 +54,7 @@ from datetime import datetime
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 
+import accounts
 import datafiles
 import storage
 
@@ -73,29 +79,27 @@ DEVICE_ID = re.compile(r"[A-Za-z0-9_.:-]{4,100}")
 
 
 def safe_folder_name(text: str) -> str:
-    """A participant's name as part of a folder name: letters, digits, _ and -; spaces and the rest become -."""
+    """Text as a folder name: letters, digits, _ and -; spaces and the rest become -."""
     slug = re.sub(r"[^\w-]+", "-", text or "", flags=re.UNICODE).strip("-_")
     return slug[:40] or "participant"
-
-
-def participant_folder(pid: str, name: str):
-    """data/uploads/<ID>_<Name>. An existing folder for this ID is reused (e.g. after the name was edited)."""
-    root = storage.DATA_DIR / "uploads"
-    existing = sorted(p for p in root.glob(f"{pid}_*") if p.is_dir()) if root.is_dir() else []
-    return existing[0] if existing else root / f"{pid}_{safe_folder_name(name)}"
 
 
 SESSION_STAMP = re.compile(r"-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})-([0-9a-f]+)$")
 
 
-def session_folder(person_folder, pid: str, test_id: str):
+def session_stamp(test_id: str) -> str | None:
+    """P002-20261130-180046-1c3e -> 2026-11-30_18-00-46; None for IDs of another form."""
+    m = SESSION_STAMP.search(test_id)
+    return "{}-{}-{}_{}-{}-{}".format(*m.groups()[:6]) if m else None
+
+
+def session_folder(person_folder, test_id: str):
     """<YYYY-MM-DD_HH-MM-SS> from the testId (P002-20261130-180046-1c3e). A folder already used by another test
     started in the same second gets the testId's code added; each folder keeps a .testid file saying whose it is."""
-    m = SESSION_STAMP.search(test_id)
-    if not m:
+    stamp = session_stamp(test_id)
+    if not stamp:
         return person_folder / safe_folder_name(test_id)
-    y, mo, d, h, mi, s, code = m.groups()
-    for name in (f"{y}-{mo}-{d}_{h}-{mi}-{s}", f"{y}-{mo}-{d}_{h}-{mi}-{s}_{code}"):
+    for name in (stamp, f"{stamp}_{test_id.rsplit('-', 1)[-1]}"):
         folder = person_folder / name
         marker = folder / ".testid"
         if not folder.exists() or (marker.is_file() and marker.read_text().strip() == test_id):
@@ -111,10 +115,8 @@ def plan_item(test_id: str, trial: int) -> dict | None:
 def folder_of(test_id: str):
     """The session folder of a test the server started, or None."""
     info = storage.test_info(test_id)
-    person = storage.get_participant(info["participant_id"]) if info else None
-    if not info or not person:
-        return None
-    return session_folder(participant_folder(person["id"], person["name"]), person["id"], test_id)
+    home = storage.participant_folder(info["participant_id"]) if info else None
+    return session_folder(home, test_id) if home else None
 
 
 def destination(test_id: str, trial: int, attempt: int, eye_occluded: str):
@@ -177,8 +179,12 @@ def completeness(tests: list[dict]) -> dict:
 
 
 def to_fill_by_participant(tests: list[dict]) -> dict[str, int]:
-    """How many tests each participant still has to fill in (skipped or never run), for the participants list
-    (19 Dec 2026). `tests`: every row of the tests table. Adds up completeness().toFill over a participant's finished
+    return {pid: n["toFill"] for pid, n in progress_by_participant(tests).items()}
+
+
+def progress_by_participant(tests: list[dict]) -> dict[str, dict]:
+    """{participant: {planned, toFill}}: how many tests their finished sessions planned, and how many of those still
+    have to be filled in (skipped or never run), for the participants list and the admin console (19 Dec 2026). `tests`: every row of the tests table. Adds up completeness().toFill over a participant's finished
     sessions, in three queries instead of one session_record() per session. Sessions that are running or open now don't
     count, nor do follow-up sessions: what a follow-up didn't record is still missing from the session it follows."""
     with closing(storage.get_connection()) as conn:
@@ -196,13 +202,15 @@ def to_fill_by_participant(tests: list[dict]) -> dict[str, int]:
         if t.get("follows"):
             covered.setdefault(t["follows"], set()).update(
                 (i["eye"], i["test"]) for i in plans.get(t["test_id"], []) if (t["test_id"], i["trial"]) in recorded)
-    counts: dict[str, int] = {}
+    counts: dict[str, dict] = {}
     for t in tests:
         tid = t["test_id"]
         if tid not in plans or t.get("follows") or t["outcome"] == "running" or tid in open_now:
             continue
         missing = sum((tid, i["trial"]) not in recorded and (i["eye"], i["test"]) not in covered.get(tid, ()) for i in plans[tid])
-        counts[t["participant_id"]] = counts.get(t["participant_id"], 0) + missing
+        count = counts.setdefault(t["participant_id"], {"planned": 0, "toFill": 0})
+        count["planned"] += len(plans[tid])
+        count["toFill"] += missing
     return counts
 
 
@@ -461,8 +469,7 @@ def gaze_trace(text: bytes, eye: str) -> dict | None:
 
 
 # ---------------- the routes ----------------
-def create_router(require_user) -> APIRouter:
-    """`require_user` is app.py's sign-in check, used for the routes the website calls."""
+def create_router() -> APIRouter:
     ensure_tables()
     router = APIRouter()
 
@@ -502,7 +509,7 @@ def create_router(require_user) -> APIRouter:
         dest = destination(test_id, trial, attempt_no, eye)
         dest.parent.mkdir(parents=True, exist_ok=True)
         marker = dest.parent / ".testid"          # which test this session folder belongs to
-        if dest.parent.parent.name != "uploads" and not marker.exists():
+        if storage.inside(dest, storage.DATA_DIR / "doctors") and not marker.exists():
             marker.write_text(test_id + "\n")
         temporary = dest.with_suffix(".tmp")
         temporary.write_bytes(stored)
@@ -517,7 +524,7 @@ def create_router(require_user) -> APIRouter:
                 " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (test_id, trial, attempt_no, participant if PARTICIPANT.fullmatch(participant) else None,
                  device_id if DEVICE_ID.fullmatch(device_id) else None, eye, samples, percent, len(stored),
-                 str(dest.relative_to(storage.DATA_DIR)), storage.now(), request.client.host if request.client else None,
+                 dest.relative_to(storage.DATA_DIR).as_posix(), storage.now(), request.client.host if request.client else None,
                  item.get("test"), item.get("kind"), item.get("trajectoryId")))
             conn.commit()
         opened = storage.open_segment_of(test_id)
@@ -534,25 +541,26 @@ def create_router(require_user) -> APIRouter:
 
     @router.get("/api/tests/{test_id}/trials")
     def list_trials(test_id: str, request: Request):
-        require_user(request)
+        accounts.own_test(accounts.require_doctor(request), test_id)
         with closing(storage.get_connection()) as conn:
             rows = conn.execute("SELECT * FROM trials WHERE test_id = ? ORDER BY trial, attempt", (test_id,)).fetchall()
         return {"trials": rows_to_json(rows)}
 
-    def saved_trial(test_id: str, n: int, attempt: int):
-        """(path, eye_occluded) of an uploaded trial; 404 if there is none."""
+    def saved_trial(user: dict, test_id: str, n: int, attempt: int):
+        """(path, eye_occluded) of an uploaded trial; 404 if there is none, or it isn't this doctor's. Checked twice: the
+        session's participant belongs to the doctor, and the file lies in the doctor's own folder."""
+        accounts.own_test(user, test_id)
         with closing(storage.get_connection()) as conn:
             row = conn.execute("SELECT path, eye_occluded FROM trials WHERE test_id = ? AND trial = ? AND attempt = ?",
                                (test_id, n, attempt)).fetchone()
         path = storage.DATA_DIR / row["path"] if row else None
-        if not path or not path.is_file():
+        if not path or not path.is_file() or not storage.inside(path, storage.doctor_folder(user["username"])):
             raise HTTPException(404, "That trial hasn't been uploaded")
         return path, row["eye_occluded"]
 
     @router.get("/api/tests/{test_id}/trials/{n}/trace")
     def trial_trace(test_id: str, n: int, request: Request, attempt: int = 1):
-        require_user(request)
-        path, covered = saved_trial(test_id, n, attempt)
+        path, covered = saved_trial(accounts.require_doctor(request), test_id, n, attempt)
         item = plan_item(test_id, n)
         eye = item["eye"] if item else {"left": "right"}.get(covered, "left")
         trace = gaze_trace(datafiles.read_bytes(path), eye)
@@ -562,25 +570,41 @@ def create_router(require_user) -> APIRouter:
 
     @router.get("/api/tests/{test_id}/trials/{n}/file")
     def download_trial(test_id: str, n: int, request: Request, attempt: int = 1):
-        require_user(request)
-        path, _ = saved_trial(test_id, n, attempt)
+        path, _ = saved_trial(accounts.require_doctor(request), test_id, n, attempt)
         # bytes, not a file: on Cloudflare large files are kept in Durable Object storage (datafiles.py)
         return Response(datafiles.read_bytes(path), media_type="text/csv",
-                        headers={"Content-Disposition": f'attachment; filename="{path.name}"'})
+                        headers={"Cache-Control": "no-store", "Content-Disposition": f'attachment; filename="{path.name}"'})
 
     @router.get("/api/tests/{test_id}/session")
     def session(test_id: str, request: Request):
-        require_user(request)
+        accounts.own_test(accounts.require_doctor(request), test_id)
         record = session_record(test_id)
         if record is None:
             raise HTTPException(404, "No session record for that test (tests before 2 Dec 2026 have none)")
         return record
 
+    @router.get("/api/tests/{test_id}/download")
+    def download_session(test_id: str, request: Request):
+        from . import bundle                       # here: bundle uses this file
+        user = accounts.require_doctor(request)
+        info = accounts.own_test(user, test_id)
+        if storage.open_segment_of(test_id):
+            raise HTTPException(409, "This session is still open on a headset. Download it after it ends")
+        if any(storage.open_segment_of(t) for t in storage.linked_sessions(test_id)):
+            raise HTTPException(409, "A follow-up of this session is still open on a headset. Download it after it ends")
+        name, data = bundle.build(test_id, user["username"])
+        accounts.note("Download", f"Downloaded the session of {info['participant_id']} from {(info['started_at'] or '')[:16].replace('T', ' ')}",
+                      by=user["username"], target=info["participant_id"])
+        return Response(data, media_type="application/zip",
+                        headers={"Cache-Control": "no-store", "Content-Disposition": f'attachment; filename="{name}"'})
+
     @router.get("/api/trials/recent")
     def recent_trials(request: Request):
-        require_user(request)
+        user = accounts.require_doctor(request)
         with closing(storage.get_connection()) as conn:
-            rows = conn.execute("SELECT * FROM trials ORDER BY received_at DESC LIMIT 50").fetchall()
+            rows = conn.execute("SELECT r.* FROM trials r JOIN tests t ON t.test_id = r.test_id"
+                                " JOIN participants p ON p.id = t.participant_id WHERE p.doctor = ?"
+                                " ORDER BY r.received_at DESC LIMIT 50", (user["username"],)).fetchall()
         return {"trials": rows_to_json(rows)}
 
     return router

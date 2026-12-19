@@ -3,10 +3,6 @@ import json
 import os
 from pathlib import Path
 import re
-import secrets
-import sqlite3
-import time
-import bcrypt
 
 import datafiles
 import db
@@ -15,12 +11,12 @@ import db
 DATA_DIR = Path(os.environ.get("VFC_DATA_DIR") or Path(__file__).resolve().parent / "data")
 DATA_DIR.mkdir(exist_ok=True)
 DB_PATH = DATA_DIR / "vfc.db"
-REPORTS = DATA_DIR / "reports"
 REPORT_TYPES = {".pdf", ".png", ".jpg", ".jpeg"}
 MAX_REPORT_BYTES = 15 * 1024 * 1024
-# Sign-in for the laptop server: {"username": ..., "password": ...}. Gitignored; copy credentials.example.json.
-CREDENTIALS_FILE = Path(os.environ.get("VFC_CREDENTIALS_FILE") or Path(__file__).resolve().parent / "credentials.json")
-LOGIN_HOURS = 12
+
+# A doctor's username is also the name of their folder, so it is kept to characters that are safe there. Lower case
+# only: on a Mac, Doctor1 and doctor1 would be the same folder.
+USERNAME = re.compile(r"[a-z0-9][a-z0-9_-]{2,29}")
 
 GENDERS = ["Female", "Male", "Other", "Prefer not to say"]
 ACUITY = ["6/5", "6/6", "6/9", "6/12", "6/18", "6/24", "6/36", "6/60", "Below 6/60"]
@@ -42,12 +38,35 @@ def init_db():
                 password_hash TEXT NOT NULL
             )
         """)
-        # Sign-ins (cookie token -> user), kept in the database so they survive a restart (and Cloudflare, 4 Dec 2026).
+        # Doctor accounts (19 Dec 2026). Accounts are disabled, never deleted, so a username is never reused.
+        have = [r["name"] for r in cursor.execute("PRAGMA table_info(users)")]
+        for column, kind in (("name", "TEXT"), ("role", "TEXT NOT NULL DEFAULT 'doctor'"), ("active", "INTEGER NOT NULL DEFAULT 1"),
+                             ("must_change", "INTEGER NOT NULL DEFAULT 0"), ("created_at", "TEXT"), ("created_by", "TEXT")):
+            if column not in have:
+                cursor.execute(f"ALTER TABLE users ADD COLUMN {column} {kind}")
+        # One sign-in per account (19 Dec 2026): the username is the primary key, so the database can't hold two.
+        # Only hashes of the cookie's token are kept. previous_hash: the sign-in this one replaced, to say why it ended.
+        cursor.execute("DROP TABLE IF EXISTS logins")
         cursor.execute("""
-            CREATE TABLE IF NOT EXISTS logins (
-                token TEXT PRIMARY KEY,
-                username TEXT NOT NULL,
-                expires REAL NOT NULL
+            CREATE TABLE IF NOT EXISTS signins (
+                username TEXT PRIMARY KEY,
+                token_hash TEXT NOT NULL,
+                previous_hash TEXT,
+                started_at TEXT NOT NULL,
+                last_seen REAL NOT NULL,
+                expires REAL NOT NULL,
+                client TEXT
+            )
+        """)
+        # Who did what outside a session's own log: sign-ins, account changes, session starts, downloads. Admin only.
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS audit (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                at TEXT NOT NULL,
+                by_user TEXT,
+                action TEXT NOT NULL,
+                target TEXT,
+                details TEXT
             )
         """)
         cursor.execute("""
@@ -63,6 +82,11 @@ def init_db():
                 updated_at TEXT
             )
         """)
+        # The doctor (username) a participant belongs to; '' = from before accounts, not given to a doctor yet.
+        if "doctor" not in [r["name"] for r in cursor.execute("PRAGMA table_info(participants)")]:
+            cursor.execute("ALTER TABLE participants ADD COLUMN doctor TEXT NOT NULL DEFAULT ''")
+        # The highest participant number ever given, so a number is never given twice (even after a deletion).
+        cursor.execute("CREATE TABLE IF NOT EXISTS counters (name TEXT PRIMARY KEY, value INTEGER NOT NULL)")
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS tests (
                 test_id TEXT PRIMARY KEY,
@@ -137,7 +161,21 @@ def init_db():
         # A follow-up session (a new session that runs tests missing from an earlier one) names that session here.
         if "follows" not in [r["name"] for r in cursor.execute("PRAGMA table_info(tests)")]:
             cursor.execute("ALTER TABLE tests ADD COLUMN follows TEXT")
+        if not cursor.execute("SELECT value FROM counters WHERE name = 'participant'").fetchone():
+            try:
+                cursor.execute("INSERT INTO counters (name, value) VALUES ('participant', ?)", (highest_number_used(conn),))
+            except db.IntegrityError:
+                pass
         conn.commit()
+
+
+def highest_number_used(conn):
+    """Every participant number this server has ever used, as far as its tables and folders still show."""
+    ids = [r[0] for r in conn.execute("SELECT id FROM participants").fetchall()]
+    ids += [r[0] for r in conn.execute("SELECT DISTINCT participant_id FROM tests").fetchall()]
+    for old in (DATA_DIR / "uploads", DATA_DIR / "reports"):
+        ids += [f.name.split("_")[0] for f in old.iterdir() if f.is_dir()] if old.is_dir() else []
+    return max((int(i[1:]) for i in ids if ID_PATTERN.fullmatch(i or "")), default=0)
 
 
 def local_now():
@@ -159,56 +197,17 @@ def now():
     return local_now().isoformat(timespec="seconds")
 
 
-# ---------------- sign-ins ----------------
-def start_login(username):
-    token = secrets.token_urlsafe(32)
+# ---------------- participants ----------------
+def participants_of(doctor):
     with get_connection() as conn:
-        conn.execute("DELETE FROM logins WHERE expires < ?", (time.time(),))
-        conn.execute("INSERT INTO logins (token, username, expires) VALUES (?, ?, ?)",
-                     (token, username, time.time() + LOGIN_HOURS * 3600))
-        conn.commit()
-    return token
-
-
-def login_user(token):
-    """The username signed in with this cookie token, or None."""
-    if not token:
-        return None
-    with get_connection() as conn:
-        row = conn.execute("SELECT username FROM logins WHERE token = ? AND expires > ?", (token, time.time())).fetchone()
-    return row["username"] if row else None
-
-
-def end_login(token):
-    if token:
-        with get_connection() as conn:
-            conn.execute("DELETE FROM logins WHERE token = ?", (token,))
-            conn.commit()
-
-
-def create_user(username, password):
-    hashed = bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
-    with get_connection() as conn:
-        try:
-            conn.execute("INSERT INTO users (username, password_hash) VALUES (?, ?)", (username, hashed))
-            conn.commit()
-            return True
-        except db.IntegrityError:
-            return False
-
-
-def verify_user(username, password):
-    with get_connection() as conn:
-        user = conn.execute("SELECT password_hash FROM users WHERE username = ?", (username,)).fetchone()
-        if not user:
-            return False
-        return bcrypt.checkpw(password.encode("utf-8"), user["password_hash"].encode("utf-8"))
-
-
-def all_participants():
-    with get_connection() as conn:
-        rows = conn.execute("SELECT * FROM participants ORDER BY created_at DESC").fetchall()
+        rows = conn.execute("SELECT * FROM participants WHERE doctor = ? ORDER BY created_at DESC, id DESC", (doctor,)).fetchall()
         return [dict(r) for r in rows]
+
+
+def doctors_by_participant():
+    """{participant ID: the doctor's username}, without names or details (for the admin console and the headset list)."""
+    with get_connection() as conn:
+        return {r["id"]: r["doctor"] for r in conn.execute("SELECT id, doctor FROM participants").fetchall()}
 
 
 def get_participant(pid):
@@ -218,10 +217,12 @@ def get_participant(pid):
 
 
 def next_id():
+    """The next number in the one series all doctors share."""
     with get_connection() as conn:
+        given = conn.execute("SELECT value FROM counters WHERE name = 'participant'").fetchone()
         rows = conn.execute("SELECT id FROM participants").fetchall()
-        numbers = [int(r["id"][1:]) for r in rows if ID_PATTERN.fullmatch(r["id"])]
-        return f"P{(max(numbers) + 1) if numbers else 1:03d}"
+    numbers = [int(r["id"][1:]) for r in rows if ID_PATTERN.fullmatch(r["id"])]
+    return f"P{max([given['value'] if given else 0, *numbers]) + 1:03d}"
 
 
 def check(body):
@@ -247,19 +248,25 @@ def check(body):
     return clean, errors
 
 
-def create(body):
+def create(body, doctor):
     clean, errors = check(body)
     if errors:
         return None, errors
-    pid = next_id()
-    created = now()
-    with get_connection() as conn:
-        conn.execute("""
-            INSERT INTO participants (id, name, gender, age, va_right, va_left, remarks, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, '')
-        """, (pid, clean["name"], clean["gender"], clean["age"], clean["va_right"], clean["va_left"], clean["remarks"], created))
-        conn.commit()
-    return get_participant(pid), {}
+    for _ in range(20):
+        pid = next_id()
+        try:
+            with get_connection() as conn:
+                conn.execute("""
+                    INSERT INTO participants (id, name, gender, age, va_right, va_left, remarks, created_at, updated_at, doctor)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', ?)
+                """, (pid, clean["name"], clean["gender"], clean["age"], clean["va_right"], clean["va_left"], clean["remarks"],
+                      now(), doctor))
+                conn.execute("UPDATE counters SET value = ? WHERE name = 'participant' AND value < ?", (int(pid[1:]), int(pid[1:])))
+                conn.commit()
+            return get_participant(pid), {}
+        except db.IntegrityError:        # another doctor was given this number a moment ago: take the next one
+            continue
+    raise RuntimeError("Could not give the participant an ID")
 
 
 def update(pid, body):
@@ -386,6 +393,14 @@ def segments_of(test_id):
     return [dict(r) for r in rows]
 
 
+def open_segments():
+    """Every sitting open now, with its participant: for the admin's "Open now"."""
+    with get_connection() as conn:
+        rows = conn.execute("SELECT s.test_id, s.segment, s.device_id, s.opened_at, t.participant_id FROM segments s"
+                            " JOIN tests t ON t.test_id = s.test_id WHERE s.closed_at IS NULL").fetchall()
+    return [dict(r) for r in rows]
+
+
 def open_segment_of(test_id):
     """The sitting of this session that is open now (main run or fill-in), or None."""
     with get_connection() as conn:
@@ -460,6 +475,17 @@ def last_attempts(test_id):
     return out
 
 
+def linked_sessions(test_id):
+    """Every follow-up of this session, and the follow-ups of those, in order."""
+    found, todo = [], [test_id]
+    while todo:
+        for child in follow_ups_of(todo.pop(0)):
+            if child != test_id and child not in found:
+                found.append(child)
+                todo.append(child)
+    return found
+
+
 def follow_ups_of(test_id):
     with get_connection() as conn:
         rows = conn.execute("SELECT test_id FROM tests WHERE follows = ? ORDER BY started_at", (test_id,)).fetchall()
@@ -481,9 +507,114 @@ def test_device(test_id):
     return (row is not None, row["device_id"] if row else None)
 
 
+# ---------------- each doctor's own folder (19 Dec 2026) ----------------
+#   data/doctors/<username>/<participant ID>/<YYYY-MM-DD_HH-MM-SS>/<eye>_<sm|sa>_<N>.csv and session.json
+#   data/doctors/<username>/<participant ID>/reports/<file>
+# The participant's name is never part of a path. Recordings from before headsets were paired stay in data/uploads/.
+def doctor_folder(doctor):
+    if not USERNAME.fullmatch(doctor or ""):
+        raise ValueError(f"{doctor!r} can't have a folder")
+    return DATA_DIR / "doctors" / doctor
+
+
+def participant_folder(pid):
+    """The participant's folder inside their doctor's folder, or None if they have no doctor (yet)."""
+    person = get_participant(pid)
+    if not person or not person["doctor"] or not ID_PATTERN.fullmatch(pid):
+        return None
+    return doctor_folder(person["doctor"]) / pid
+
+
+def inside(path, folder):
+    """True when path really lies in folder (links and .. followed)."""
+    return folder is not None and Path(path).resolve().is_relative_to(Path(folder).resolve())
+
+
+def old_data_doctor():
+    """Who gets the participants from before doctor accounts (Ayush, 19 Dec 2026: doctor1)."""
+    return (os.environ.get("VFC_OLD_DATA_DOCTOR") or "").strip() or "doctor1"
+
+
+def give_old_participants():
+    """Gives participants without a doctor to old_data_doctor(), once that account exists, and moves their recordings and
+    reports into that doctor's folder. Runs at every server start and after an account is created; safe to run again
+    after it was interrupted, and nothing is deleted. Returns how many participants were given."""
+    doctor = old_data_doctor()
+    if not USERNAME.fullmatch(doctor):                             # accounts.prepare() stops the start with a message
+        return 0
+    with get_connection() as conn:
+        if not conn.execute("SELECT id FROM users WHERE username = ? AND role = 'doctor'", (doctor,)).fetchone():
+            return 0
+        given = conn.execute("UPDATE participants SET doctor = ? WHERE doctor = ''", (doctor,)).rowcount
+        conn.commit()
+    move_old_files()
+    return given
+
+
+def move_old_files():
+    """Into the participant's folder, file by file: data/uploads/<ID>_<Name>/... and data/reports/<ID>/..., and
+    data/uploads/<testId>/ of a console test whose recording arrived while its participant had no doctor yet."""
+    from relay import uploads as up                                # here: uploads.py uses this file
+    uploads, reports = DATA_DIR / "uploads", DATA_DIR / "reports"
+    old_folders = sorted(f for f in uploads.iterdir() if f.is_dir()) if uploads.is_dir() else []
+    for old in old_folders:
+        pid, _, name = old.name.partition("_")
+        folder = participant_folder(pid) if name and ID_PATTERN.fullmatch(pid) else None
+        if folder:
+            move_folder(old, folder)
+    for old in old_folders:
+        folder = up.folder_of(old.name) if old.is_dir() else None
+        if folder:
+            move_folder(old, folder)
+            if folder.is_dir() and not (folder / ".testid").exists():
+                (folder / ".testid").write_text(old.name + "\n")
+            up.write_manifest(old.name)
+    for old in sorted(reports.iterdir()) if reports.is_dir() else []:
+        folder = participant_folder(old.name) if old.is_dir() and ID_PATTERN.fullmatch(old.name) else None
+        if folder:
+            move_folder(old, folder / "reports")
+    # The saved paths. By row, from what is on disk, so a move that was interrupted is finished here.
+    with get_connection() as conn:
+        try:
+            rows = conn.execute("SELECT test_id, trial, attempt, path FROM trials WHERE path LIKE 'uploads/%'").fetchall()
+        except db.MissingTable:
+            return
+        for r in rows:
+            _, owner, *rest = r["path"].split("/")
+            folder = up.folder_of(owner) if owner == r["test_id"] else participant_folder(owner.split("_")[0]) if "_" in owner else None
+            new = folder.joinpath(*rest) if folder and rest else None
+            if new and new.is_file() and not (DATA_DIR / r["path"]).is_file():
+                conn.execute("UPDATE trials SET path = ? WHERE test_id = ? AND trial = ? AND attempt = ?",
+                             (new.relative_to(DATA_DIR).as_posix(), r["test_id"], r["trial"], r["attempt"]))
+        conn.commit()
+
+
+def move_folder(old, folder):
+    """Moves every file of old into folder. A file that can't be moved (its owner, its rights) stays, is named in the
+    server's output and is tried again at the next start: it must not keep the server from starting."""
+    for file in sorted(f for f in old.rglob("*") if f.is_file() and f.name != ".DS_Store"):
+        target = folder / file.relative_to(old)
+        if target.exists():
+            print(f"[folders] already there, left where it was: {file.relative_to(DATA_DIR)}", flush=True)
+            continue
+        try:
+            datafiles.move(file, target)
+        except OSError as err:
+            print(f"[folders] can't move {file.relative_to(DATA_DIR)}: {err}", flush=True)
+    for emptied in sorted([d for d in old.rglob("*") if d.is_dir()] + [old], reverse=True):
+        try:
+            if all(f.name == ".DS_Store" for f in emptied.iterdir()):
+                (emptied / ".DS_Store").unlink(missing_ok=True)
+                emptied.rmdir()
+        except OSError:
+            pass
+
+
+# ---------------- reports ----------------
 def reports_of(pid):
-    folder = REPORTS / pid
-    if not folder.is_dir():
+    home = participant_folder(pid)
+    folder = home / "reports" if home else None
+    if not folder or not folder.is_dir():
         return []
     files = [f for f in folder.iterdir() if f.is_file()]
     return [
@@ -504,8 +635,9 @@ def safe_name(name):
 
 
 def report_path(pid, name):
-    path = REPORTS / pid / safe_name(name)
-    return path if path.is_file() else None
+    home, name = participant_folder(pid), safe_name(name)
+    path = home / "reports" / name if home and name else None
+    return path if path and path.is_file() and inside(path, home) else None
 
 
 def save_report(pid, name, data):
@@ -517,7 +649,7 @@ def save_report(pid, name, data):
         return f"{name} is over 15 MB"
     if not data:
         return f"{name} is empty"
-    folder = REPORTS / pid
+    folder = participant_folder(pid) / "reports"
     folder.mkdir(parents=True, exist_ok=True)
     path, n = folder / name, 2
     while path.exists():                                     # never overwrite an earlier report
@@ -534,43 +666,13 @@ def delete_report(pid, name):
     return path is not None
 
 
-def apply_credentials_file():
-    """Make credentials.json's user and password valid (added, or password replaced) at every server start."""
-    # On a cloud server (Azure, 12 Dec 2026) the sign-in comes from the environment, not from a file.
-    env_user = (os.environ.get("VFC_ADMIN_USERNAME") or os.environ.get("VFC_ADMIN_USER") or "").strip()   # USER: Cloudflare name
-    env_password = os.environ.get("VFC_ADMIN_PASSWORD", "")
-    if env_user or env_password:
-        if not env_user or not env_password:
-            raise SystemExit("Set both VFC_ADMIN_USERNAME and VFC_ADMIN_PASSWORD")
-        username, password = env_user, env_password
-    elif CREDENTIALS_FILE.is_file():
-        creds = json.loads(CREDENTIALS_FILE.read_text())
-        username, password = str(creds.get("username", "")).strip(), str(creds.get("password", ""))
-        if not username or not password:
-            raise SystemExit(f"{CREDENTIALS_FILE.name} needs a username and a password")
-    else:
-        return None
-    if verify_user(username, password):          # already right: skip the slow re-hash (it counts on Cloudflare)
-        return username
-    hashed = bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+def add_sample_participant():
+    """A new, empty server gets one made-up participant to try things with."""
     with get_connection() as conn:
-        if not conn.execute("UPDATE users SET password_hash = ? WHERE username = ?", (hashed, username)).rowcount:
-            conn.execute("INSERT INTO users (username, password_hash) VALUES (?, ?)", (username, hashed))
-        conn.commit()
-    return username
-
-
-def seed_if_empty():
-    init_db()
-    from_file = apply_credentials_file()
-    with get_connection() as conn:
-        if not from_file and not conn.execute("SELECT id FROM users WHERE username = 'admin'").fetchone():
-            if db.using_postgres():   # a public server must never start with admin/admin
-                raise SystemExit("No sign-in set: put VFC_ADMIN_USERNAME and VFC_ADMIN_PASSWORD in the environment")
-            create_user("admin", "admin")
         if not conn.execute("SELECT id FROM participants").fetchone():
             conn.execute("""
-                INSERT INTO participants VALUES 
-                ('P001', 'Ananya Rao', 'Female', 34, '6/9', '6/6', 'Control subject', ?, '')
-            """, (now(),))                       # lab time, like every other date (was SQLite's UTC datetime('now'))
+                INSERT INTO participants (id, name, gender, age, va_right, va_left, remarks, created_at, updated_at)
+                VALUES ('P001', 'Ananya Rao', 'Female', 34, '6/9', '6/6', 'Control subject', ?, '')
+            """, (now(),))                       # lab time, like every other date
+            conn.execute("UPDATE counters SET value = 1 WHERE name = 'participant' AND value < 1")
             conn.commit()

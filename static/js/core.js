@@ -4,7 +4,9 @@
 export const $ = (id) => document.getElementById(id);
 
 export const state = {
-  user: null,        // who is signed in
+  user: null,        // the username of who is signed in
+  name: "",          // the name shown for them
+  mustChange: false, // the admin asked them to choose their own password first
   options: null,     // the form's choices: genders and acuity values
 };
 
@@ -16,6 +18,11 @@ export function esc(value) {
 // ---------------- talking to the server ----------------
 let onSignedOut = () => {};
 export const whenSignedOut = (fn) => (onSignedOut = fn);
+/** The server said 401. Its reason is worth showing only when the account was opened on another computer. */
+export async function signedOut(res) {
+  const detail = (await res.json().catch(() => ({}))).detail;
+  onSignedOut(/another computer/.test(detail) ? detail : "");
+}
 
 /** Send a request. Returns the server's JSON, or null if it failed (after showing why). */
 export async function api(method, path, body, { raw = false } = {}) {
@@ -30,7 +37,7 @@ export async function api(method, path, body, { raw = false } = {}) {
     toast("Can't reach the server. Is app.py running?", { bad: true });
     return null;
   }
-  if (res.status === 401) { onSignedOut(); return null; }
+  if (res.status === 401) { await signedOut(res); return null; }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     toast(typeof data.detail === "string" ? data.detail : "Something went wrong. Try again.", { bad: true });
@@ -38,6 +45,32 @@ export async function api(method, path, body, { raw = false } = {}) {
   }
   return data;
 }
+
+/** Downloads a file through fetch, so an error shows as a message and not as a broken file. */
+export async function download(path, button) {
+  button?.setAttribute("aria-busy", "true");
+  if (button) button.disabled = true;
+  try {
+    const res = await fetch(path);
+    if (res.status === 401) { await signedOut(res); return; }
+    if (!res.ok) { toast((await res.json().catch(() => ({}))).detail || "The download failed. Try again.", { bad: true }); return; }
+    const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "")?.[1] || "download";
+    const url = URL.createObjectURL(await res.blob()), a = document.createElement("a");
+    a.href = url; a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    toast(`${name} downloaded`);
+  } catch (err) {
+    toast("Can't reach the server. Try again.", { bad: true });
+  } finally {
+    button?.removeAttribute("aria-busy");
+    if (button) button.disabled = false;
+  }
+}
+// Any button with data-download="<testId>" downloads that whole session as a ZIP (relay/bundle.py).
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-download]");
+  if (b) download(`/api/tests/${encodeURIComponent(b.dataset.download)}/download`, b);
+});
 
 // ---------------- dates and numbers ----------------
 const locale = navigator.languages?.length ? navigator.languages : "en-GB";
@@ -157,6 +190,7 @@ export function stripHTML(eye, results, plan = null, states = null) {
 export function headsetWords(h) {
   if (!h.online) return "Off or asleep";
   if (h.status === "login") return "Ready";
+  if (h.status === "inUse") return "In use by another doctor";
   const doing = { loading: "Getting ready", ready: "Ready to start", running: "Testing", paused: pauseWord(h), done: "Finished",
     review: "Choosing repeats", confirmingCancel: "Cancel asked" }[h.status] || h.status;
   return h.participant ? `${doing} · ${h.participant}` : doing;

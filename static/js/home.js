@@ -11,7 +11,7 @@ export const focusSearch = () => { wantSearch = true; };
 
 export async function show() {
   setTop({ nav: "home" });
-  $("greeting").textContent = `${greetingWord()}, ${state.user}`;
+  $("greeting").textContent = `${greetingWord()}, ${state.name}`;
   $("homeQ").value = "";
   $("homeMatches").hidden = true;
   if (wantSearch) { wantSearch = false; $("homeQ").focus(); }
@@ -47,7 +47,7 @@ function render() {
   const busy = headsets.find((h) => h.online && ["running", "paused"].includes(h.status));
   const person = busy && people.find((p) => p.id === busy.participant);
   const fact = busy ? `${busy.name} is ${busy.status === "paused" ? "paused on" : "testing"} ${person ? person.name : busy.participant}, trial ${busy.trial} of ${busy.total}`
-    : online ? "No test running" : "No headset is online";
+    : headsets.some((h) => h.status === "inUse") ? "No test of yours is running" : online ? "No test running" : "No headset is online";
   $("todayLine").textContent = `${fmtToday()} · ${today === 1 ? "1 test" : `${today} tests`} today · ${fact}`;
 
   const tile = (icon, label, value, note, warm = "") => `<div class="kpi"><span class="kpi-icon ${warm}"><svg width="26" height="26" aria-hidden="true"><use href="#${icon}"/></svg></span><p class="label">${label}</p><p class="big num">${value}</p><p class="meta">${note}</p></div>`;
@@ -57,7 +57,7 @@ function render() {
     + tile("i-plusbox", "To fill in", fill.length, fill.length ? `${tests} test${tests === 1 ? "" : "s"} skipped or not run, by participant` : "Nothing is missing", fill.length ? "warm" : ""));
 
   setHTML($("homeHeadsets"), headsets.map((h) => {
-    const dot = !h.online ? "off" : hasSession(h) ? "ring" : "idle";
+    const dot = !h.online ? "off" : hasSession(h) || h.status === "inUse" ? "ring" : "idle";
     const battery = h.online && h.battery != null ? ` · ${Math.round(h.battery * 100)}%${h.battery < 0.3 ? ", charge soon" : ""}` : "";
     return `<li><span class="dot ${dot}" aria-hidden="true"></span><span class="who"><strong>${esc(h.name)}</strong><span class="note small">${esc(headsetWords(h) + battery)}</span></span>
       ${hasSession(h) ? `<a class="btn soft sm" href="${sessionHref(h.participant, h.testId)}" aria-label="Open the session of ${esc(h.participant)}">Open</a>` : ""}</li>`;

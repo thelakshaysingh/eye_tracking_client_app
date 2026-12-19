@@ -1,7 +1,7 @@
 // One session's record and log, readable (18 Dec 2026). Address: #/p/<ID>/s/<testId>/record.
 // Everything comes from GET /api/tests/<testId>/session (relay/uploads.py session_record), the same data as the
 // session.json in the session folder: how complete it is, its sittings, every test with its attempts and files,
-// linked sessions, and the log. The raw JSON is one click away (Download session.json).
+// linked sessions, and the log. Download session gives all of it as a ZIP.
 
 import { $, api, esc, eyeWord, fileLabel, fmtTime, fmtWhen, fmtWhenInline, kpi, minutesBetween, pill, setTop, stripHTML } from "./core.js";
 
@@ -23,8 +23,8 @@ export async function show(pid, testId) {
   const main = { completed: "Main run completed", cancelled: "Main run cancelled", running: "Main run in progress" }[rec.outcome] || "";
   $("rSub").textContent = [`${p.id} ${p.name}`, eyeWord(rec.eye), rec.trialSet ? `set ${rec.trialSet}` : "", main].filter(Boolean).join(" · ");
   $("rGrid").href = page;
-  $("rJson").href = `/api/tests/${encodeURIComponent(testId)}/session`;
-  $("rJson").download = `session-${testId}.json`;
+  $("rDownload").dataset.download = testId;
+  $("rDownload").hidden = rec.segments.some((s) => !s.closedAt);        // still open on a headset
 
   renderSummary(rec, pd.tests);
   renderSittings(rec);

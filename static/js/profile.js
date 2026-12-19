@@ -66,7 +66,7 @@ async function upload(files) {
 
 // A click anywhere on a tile opens its session; the date is the real link (for the keyboard and Cmd-click).
 $("pTests").addEventListener("click", (e) => {
-  if (e.target.closest("a")) return;
+  if (e.target.closest("a, button")) return;
   const tile = e.target.closest("[data-href]");
   if (tile) location.hash = tile.dataset.href;
 });
@@ -104,6 +104,7 @@ function testTile(t, all) {
     live && t.plan ? `<a href="${page}">Return to session</a>` : "",
     canFill ? `<a href="${page}?fill">Fill in missing tests</a>` : "",
     t.plan ? `<a href="${page}/record">Session record and log</a>` : "",
+    !t.plan && !t.openOn ? `<button class="link-btn" type="button" data-download="${esc(t.test_id)}">Download session</button>` : "",
   ].filter(Boolean).join("");
   const when = esc(fmtWhen(t.started_at)), title = "font-size: 17px; font-weight: 600; text-decoration: none";
   return `<article class="card tight flat${t.plan ? ` tile-link" data-href="${page}` : ""}">
