@@ -1,8 +1,7 @@
-// The dashboard: the greeting with today's one fact, the participant search, the latest sessions,
+// The dashboard: the greeting with today's one fact, the participant search,
 // the newest participants and the headsets.
 
 import { $, api, avatar, esc, fmtToday, fmtWhen, hasSession, headsetWords, sessionHref, setHTML, setTop, startPolling, state } from "./core.js";
-import { openOnClick, sessionRow } from "./sessions.js";
 
 let people = [];
 let headsets = [];
@@ -16,13 +15,12 @@ export async function show() {
   $("homeQ").value = "";
   $("homeMatches").hidden = true;
   if (wantSearch) { wantSearch = false; $("homeQ").focus(); }
-  const [pd, hd, sd] = await Promise.all([api("GET", "/api/participants"), api("GET", "/api/headsets"), api("GET", "/api/sessions")]);
-  if (!pd || !hd || !sd) return;
+  const [pd, hd] = await Promise.all([api("GET", "/api/participants"), api("GET", "/api/headsets")]);
+  if (!pd || !hd) return;
   people = pd.participants;
   headsets = hd.headsets;
   summary = pd;
   renderRecent();
-  renderSessions(sd.sessions);
   render();
   startPolling(refreshHeadsets, 5000);
 }
@@ -55,13 +53,6 @@ function render() {
       ${hasSession(h) ? `<a class="btn soft sm" href="${sessionHref(h.participant, h.testId)}" aria-label="Open the session of ${esc(h.participant)}">Open</a>` : ""}</li>`;
   }).join("") || `<li class="empty" style="display: flex"><b>No headsets paired</b><span>Open the app on the Quest and type the code it shows.</span><a class="btn sm" href="#/headsets">Pair a headset</a></li>`);
 }
-
-// 21 Dec 2026: the last five sessions take the place of the Overview numbers
-function renderSessions(sessions) {
-  $("recentSessions").innerHTML = sessions.slice(0, 5).map(sessionRow).join("")
-    || `<li class="empty" style="display: flex"><b>No sessions yet</b><span>Open a participant and start a test to see it here.</span><a class="btn sm" href="#/participants">Participants</a></li>`;
-}
-openOnClick($("recentSessions"));
 
 function renderRecent() {
   $("recent").innerHTML = people.slice(0, 4).map((p) => `<li>${avatar(p)}<span class="who"><a href="#/p/${esc(p.id)}">${esc(p.name)}</a>
