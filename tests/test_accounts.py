@@ -24,14 +24,16 @@ def token_of(c, username="doctor1", **extra):
         accounts.create_user(username, PASSWORD)
     reply = login(c, username, "admin" if username == "admin" else PASSWORD, **extra)
     assert reply.status_code == 200, reply.text
-    token = c.cookies["session"]
+    token = c.cookies.get("session") or c.cookies["admin_session"]         # the admin's own cookie (21 Dec 2026)
     c.cookies.clear()
     return token
 
 
 def use(c, token):
+    """This browser holds only `token`, in both cookies, so any page's request carries it."""
     c.cookies.clear()
     c.cookies.set("session", token)
+    c.cookies.set("admin_session", token)
 
 
 def audit():

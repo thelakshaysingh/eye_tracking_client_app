@@ -25,12 +25,15 @@ export async function signedOut(res) {
 }
 
 /** Send a request. Returns the server's JSON, or null if it failed (after showing why). */
+// The admin console's requests use the admin's sign-in cookie, so a doctor can be signed in in another tab (21 Dec 2026)
+const CONSOLE = location.pathname.startsWith("/admin") ? { "X-VFC-Console": "admin" } : {};
+
 export async function api(method, path, body, { raw = false } = {}) {
   let res;
   try {
     res = await fetch(path, {
       method,
-      headers: raw ? {} : { "Content-Type": "application/json" },
+      headers: { ...(raw ? {} : { "Content-Type": "application/json" }), ...CONSOLE },
       body: raw ? body : body === undefined ? undefined : JSON.stringify(body),
     });
   } catch (err) {
@@ -51,7 +54,7 @@ export async function download(path, button) {
   button?.setAttribute("aria-busy", "true");
   if (button) button.disabled = true;
   try {
-    const res = await fetch(path);
+    const res = await fetch(path, { headers: CONSOLE });
     if (res.status === 401) { await signedOut(res); return; }
     if (!res.ok) { toast((await res.json().catch(() => ({}))).detail || "The download failed. Try again.", { bad: true }); return; }
     const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "")?.[1] || "download";
@@ -137,7 +140,7 @@ export function setHTML(el, html) {
   written.set(el, html);
 }
 
-export const acuityText = (p) => (p.va_right || p.va_left ? `R ${p.va_right || "—"} · L ${p.va_left || "—"}` : "Not measured");
+export const acuityText = (p) => (p.va_right || p.va_left ? `L ${p.va_left || "—"} · R ${p.va_right || "—"}` : "Not measured");
 
 // ---------------- trials ----------------
 export const eyeWord = (eye) => ({ left: "Left eye", right: "Right eye", both: "Both eyes" })[eye] || "—";

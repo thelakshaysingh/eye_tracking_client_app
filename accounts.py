@@ -11,6 +11,10 @@ One sign-in per account: a new sign-in replaces the account's row in `signins`, 
 working at its next request (the website asks every 3 s). Signing in where the account is already open needs a yes
 (`takeover`). A running test is not touched: the server runs it, not the browser.
 
+Two cookies (21 Dec 2026), so the admin console and a doctor's pages can be open side by side in one browser: the admin's
+sign-in is kept in `admin_session`, a doctor's in `session`. The admin console's requests say which one they mean with
+the header X-VFC-Console: admin (and every /api/admin/... route reads the admin cookie).
+
     POST /api/login        {username, password, takeover?}   409 {openElsewhere} when a yes is needed
     POST /api/logout
     GET  /api/me                                             {user, name, role, mustChange}
@@ -39,6 +43,8 @@ QUIET_S = 300                 # a sign-in silent for this long (closed laptop) i
 SAVE_SEEN_S = 60              # "last active" is written at most this often (on Cloudflare each write saves the database)
 MIN_PASSWORD, MAX_PASSWORD_BYTES = 12, 72      # bcrypt reads at most 72 bytes
 MAX_WRONG, WRONG_WINDOW_S = 5, 300
+
+DOCTOR_COOKIE, ADMIN_COOKIE = "session", "admin_session"
 
 _seen: dict[str, float] = {}                   # username -> last request, newer than the saved last_seen
 _wrong: dict[tuple, list[float]] = {}          # (username, client) -> times of recent wrong passwords
@@ -174,9 +180,22 @@ def was_replaced(token: str | None) -> bool:
 
 
 # ---------------- the checks every route uses ----------------
+def from_console(request: Request) -> bool:
+    """A request from the admin console: it reads and writes the admin's cookie, not the doctor's."""
+    return request.headers.get("x-vfc-console") == "admin" or request.url.path.startswith("/api/admin")
+
+
+def cookie_name(request: Request) -> str:
+    return ADMIN_COOKIE if from_console(request) else DOCTOR_COOKIE
+
+
+def session_token(request: Request) -> str | None:
+    return request.cookies.get(cookie_name(request))
+
+
 def require_user(request: Request) -> dict:
     """Anyone signed in (doctor or admin). While a doctor still has to choose their own password, nothing else works."""
-    token = request.cookies.get("session")
+    token = session_token(request)
     user = signed_in(token)
     if not user:
         raise HTTPException(401, "You were signed out because this account was signed in on another computer."
@@ -269,7 +288,8 @@ def create_router() -> APIRouter:
             raise HTTPException(403, "This account is disabled. Ask the admin")
         _wrong.pop(key, None)
 
-        old, cookie = signin_of(username), request.cookies.get("session")
+        name = ADMIN_COOKIE if user["role"] == "admin" else DOCTOR_COOKIE       # the other role's sign-in stays
+        old, cookie = signin_of(username), request.cookies.get(name)
         elsewhere = old is not None and not (cookie and hash_token(cookie) == old["token_hash"])
         quiet = time.time() - old["last_seen"] if old else 0
         if elsewhere and quiet < QUIET_S and body.get("takeover") is not True:
@@ -277,28 +297,28 @@ def create_router() -> APIRouter:
                                  "detail": "This account is signed in on another computer"}, status_code=409)
         token = start_signin(username, client)
         note("Sign-in", "Signed in, and signed out another computer" if elsewhere and quiet < QUIET_S else "Signed in", by=username)
-        response.set_cookie("session", token, httponly=True, samesite="lax", max_age=LOGIN_HOURS * 3600,
+        response.set_cookie(name, token, httponly=True, samesite="lax", max_age=LOGIN_HOURS * 3600,
                             secure=request.url.scheme == "https")
         return me_of(user)
 
     @router.post("/api/logout")
     def logout(request: Request, response: Response):
-        user = signed_in(request.cookies.get("session"))
+        user = signed_in(session_token(request))
         if user:
             end_signin(user["username"])
-        response.delete_cookie("session")
+        response.delete_cookie(cookie_name(request))
         return {"ok": True}
 
     @router.get("/api/me")
     def me(request: Request):
-        user = signed_in(request.cookies.get("session"))
+        user = signed_in(session_token(request))
         if not user:
             require_user(request)                  # the 401, with its reason
         return me_of(user)
 
     @router.post("/api/me/password")
     def change_password(body: dict, request: Request):
-        user = signed_in(request.cookies.get("session"))
+        user = signed_in(session_token(request))
         if not user:
             require_user(request)
         if user["role"] != "doctor":
@@ -362,6 +382,9 @@ def prepare() -> None:
         raise SystemExit(f"VFC_OLD_DATA_DOCTOR={storage.old_data_doctor()} can't be a folder name. Use a doctor's username:"
                          " 3 to 30 small letters, digits, _ or -")
     storage.init_db()
+    with storage.get_connection() as conn:       # 21 Dec 2026: nobody is asked to choose their own password any more
+        conn.execute("UPDATE users SET must_change = 0 WHERE must_change <> 0")
+        conn.commit()
     if not apply_credentials():
         admin = get_user("admin")
         if not admin:

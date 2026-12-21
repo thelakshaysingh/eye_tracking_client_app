@@ -6,10 +6,10 @@ shared with the doctors, in relay/control.py.
 
     GET    /api/admin/overview                          who is signed in, open sessions, this week, what needs attention
     GET    /api/admin/doctors                           every doctor with their counts
-    POST   /api/admin/doctors {name, username, password, mustChange}
+    POST   /api/admin/doctors {name, username, password}
     GET    /api/admin/doctors/{username}                one doctor: 8 weeks, participants by ID, recent activity
     PATCH  /api/admin/doctors/{username} {name}         the shown name (the username never changes: it names the folder)
-    POST   /api/admin/doctors/{username}/password {password, mustChange}
+    POST   /api/admin/doctors/{username}/password {password}
     POST   /api/admin/doctors/{username}/signout
     POST   /api/admin/doctors/{username}/active {active}
     POST   /api/admin/headsets/{id}/end                 end the session that is open on that headset
@@ -151,7 +151,7 @@ def create_router(hub: HeadsetHub) -> APIRouter:
         problem = accounts.password_problem(password)
         if problem:
             return {"error": problem, "field": "password"}
-        if not accounts.create_user(username, password, name=name, must_change=body.get("mustChange") is not False, by=admin["username"]):
+        if not accounts.create_user(username, password, name=name, by=admin["username"]):
             return {"error": "That username is taken. Usernames are never used twice", "field": "username"}
         note("Account", f"Created the account {username}", by=admin["username"], target=username)
         return {"username": username}
@@ -187,7 +187,7 @@ def create_router(hub: HeadsetHub) -> APIRouter:
         problem = accounts.password_problem(password)
         if problem:
             return {"error": problem, "field": "password"}
-        accounts.set_password(username, password, must_change=body.get("mustChange") is not False)
+        accounts.set_password(username, password)
         accounts.end_signin(username)
         note("Account", f"Set a new password for {username}", by=admin["username"], target=username)
         return {"ok": True}

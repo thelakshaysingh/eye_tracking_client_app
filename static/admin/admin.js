@@ -37,7 +37,7 @@ async function overview() {
     const [href, label] = go[a.kind](a);
     return `<li>${text}<a class="btn soft sm" href="${href}">${label}</a></li>`;
   }).join("");
-  return view(head("Overview", `${fmtToday()} · what is happening across all doctors`, ADD)
+  return view(head("Overview", fmtToday(), ADD)
     + `<section class="card" aria-label="Numbers"><div class="kpis">${kpi("Doctors signed in", `${o.signedIn}<small> / ${o.active}</small>`, "active accounts")}${kpi("Sessions open now", o.open.length, `${plural(o.headsetsOnline, "headset")} online`)}${kpi("Sessions this week", o.thisWeek, `${o.lastWeek} last week`)}${kpi("Tests to fill in", o.toFill, "skipped or not run")}</div></section>
     <section class="card" aria-labelledby="on"><h2 class="h2" id="on">Open now</h2>${o.open.length ? `<div class="table-wrap" tabindex="0" role="region" aria-labelledby="on"><table class="table full"><thead><tr><th scope="col">Doctor</th><th scope="col">Participant</th><th scope="col">Headset</th><th scope="col">Progress</th><th scope="col">Since</th><th scope="col"><span class="sr">Action</span></th></tr></thead><tbody>${o.open.map((h) => `<tr class="still"><td><strong>${esc(o.names[h.doctor] || "No doctor yet")}</strong></td><td class="num">${esc(h.participant)}</td><td>${esc(h.headsetName)}</td><td>${pill(h.online && h.status === "running" ? "live" : "fill", doing(h))} <span class="num">${progress(h)}</span></td><td class="num" data-l="Since">${h.since ? esc(fmtWhen(h.since)) : "—"}</td><td><button class="btn sm danger" type="button" data-do="end" data-id="${esc(h.headset)}">End session…</button></td></tr>`).join("")}</tbody></table></div>` : `<div class="empty"><b>No session is open</b></div>`}</section>
     <div class="row"><section class="card flat" aria-labelledby="na"><h2 class="h2" id="na">Needs attention</h2><ul class="list">${attention || `<li class="note">Nothing right now</li>`}</ul></section>
@@ -148,8 +148,7 @@ $("dlg").addEventListener("cancel", (e) => { if ($("dlg").querySelector(".secret
 $("dlg").addEventListener("close", () => { $("dlg").innerHTML = ""; });
 
 const passwordField = `<label class="field">Password<input class="input" name="password" maxlength="72" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="At least 12 characters"></label>
-  <button class="btn sm" type="button" data-do="suggest" style="margin: -4px 0 16px">Suggest one</button>
-  <label class="check"><input type="checkbox" name="mustChange" checked>Ask the doctor to choose their own at first sign-in</label>`;
+  <button class="btn sm" type="button" data-do="suggest" style="margin: -4px 0 16px">Suggest one</button>`;
 /** Three groups of four from 31 letters and digits that can't be mistaken for each other, about 59 bits. */
 function suggestion() {
   const letters = "abcdefghjkmnpqrstuvwxyz23456789", out = [];
@@ -262,7 +261,7 @@ document.addEventListener("change", (e) => { if (e.target.name === "kind") locat
 // ---------------- signed in? ----------------
 function leave(why = "") {
   try { if (why) sessionStorage.setItem("vfc.why", why); } catch (e) { /* storage blocked: the sign-in page says nothing */ }
-  location.replace("/");
+  location.replace("/?signin=admin");               // the sign-in page, even if a doctor is signed in in another tab
 }
 whenSignedOut(leave);
 $("signOut").addEventListener("click", async () => { await api("POST", "/api/logout"); leave(); });
@@ -272,14 +271,14 @@ $("skip").addEventListener("click", (e) => { e.preventDefault(); $("main").focus
 async function check() {
   const data = await api("GET", "/api/headsets");
   if (!data) return;
-  if (data.user !== state.user) { location.replace("/"); return; }       // another tab signed in with another account
+  if (data.user !== state.user) { leave(); return; }       // another tab signed in with another account
   $("navHeadsets").textContent = `${data.headsets.filter((h) => h.online).length} / ${data.headsets.length}`;
 }
 
 initTheme();
 initPhone();
 const me = await api("GET", "/api/me");
-if (me && me.role !== "admin") location.replace("/");
+if (me && me.role !== "admin") leave();
 else if (me) {
   state.user = me.user;
   $("whoAmI").textContent = `Signed in as ${me.user}`;

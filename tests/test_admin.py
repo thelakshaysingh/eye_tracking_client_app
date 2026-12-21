@@ -23,12 +23,12 @@ def test_creating_a_doctor(client):
     assert add(client) == {"username": "doctor1"}
     assert "taken" in add(client)["error"]
     d = client.get("/api/admin/doctors").json()["doctors"][0]
-    assert (d["username"], d["name"], d["mustChange"], d["signedIn"], d["lastActive"]) == ("doctor1", "Dr Made Up", True, False, None)
+    assert (d["username"], d["name"], d["mustChange"], d["signedIn"], d["lastActive"]) == ("doctor1", "Dr Made Up", False, False, None)
     assert d["participants"] == 1                                          # the sample participant from before accounts
     raw = client.get("/api/admin/doctors").text + client.get("/api/admin/doctors/doctor1").text + client.get("/api/admin/log").text
     assert PASSWORD not in raw and "password_hash" not in raw and "$2" not in raw
     client.cookies.clear()
-    assert login(client).json()["mustChange"] is True
+    assert login(client).json()["mustChange"] is False                     # never asked to choose their own (21 Dec 2026)
 
 
 def test_password_sign_out_and_disable(client):
@@ -137,3 +137,23 @@ def test_the_page_is_served_without_data(client):
     page = client.get("/admin")
     assert page.status_code == 200 and "admin.js" in page.text
     assert client.get("/static/admin/admin.js").status_code == 200
+
+
+def test_the_admin_and_a_doctor_side_by_side_in_one_browser(client):
+    """21 Dec 2026: the admin's sign-in has its own cookie, so the console and a doctor's tab don't replace each other."""
+    doctor_sign_in(client)
+    assert login(client, "admin", "admin", takeover=True).status_code == 200
+    assert client.cookies.get("session") and client.cookies.get("admin_session")
+    assert client.get("/api/me").json()["role"] == "doctor"                                         # the doctor's tab
+    assert client.get("/api/me", headers={"X-VFC-Console": "admin"}).json()["role"] == "admin"      # the console
+    assert client.get("/api/admin/overview").status_code == 200
+    assert client.get("/api/participants").status_code == 200
+    client.post("/api/logout", headers={"X-VFC-Console": "admin"})                                  # the console signs out
+    assert client.get("/api/me").json()["role"] == "doctor"
+    assert client.get("/api/admin/overview").status_code == 401
+
+
+def test_old_requests_to_choose_a_password_are_dropped(client):
+    accounts.create_user("doctor9", PASSWORD, must_change=True)
+    accounts.prepare()
+    assert login(client, "doctor9").json()["mustChange"] is False

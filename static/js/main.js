@@ -124,6 +124,7 @@ $("signinForm").addEventListener("submit", async (e) => {
   signinError("");
   $("pass").value = "";
   if (!setUser(await res.json())) return;
+  if (location.search) history.replaceState(null, "", "/#/");   // a doctor who signed in on the admin's sign-in page
   route();
   checkLive();
 });
@@ -218,7 +219,10 @@ document.addEventListener("keydown", (e) => {
   e.preventDefault();
   if (current === "home") $("homeQ").focus(); else { home.focusSearch(); location.hash = "#/"; }
 });
-const me = await fetch("/api/me").then((r) => (r.ok ? r.json() : null)).catch(() => null);
+// /?signin=admin: the admin console sends its sign-in here. It shows the sign-in form even when a doctor is signed in
+// in this browser, since the admin's sign-in is kept apart from the doctor's (21 Dec 2026).
+const forAdmin = new URLSearchParams(location.search).get("signin") === "admin";
+const me = forAdmin ? null : await fetch("/api/me").then((r) => (r.ok ? r.json() : null)).catch(() => null);
 if (setUser(me)) {
   route();
   let why = "";

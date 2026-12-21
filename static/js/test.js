@@ -35,7 +35,6 @@ let selectedFor = null;     // the testId `selected` belongs to
 let fill = null;            // filling in a finished session: {id, record} (record = its session.json)
 let sessionId = null;       // the session this page's address names (#/p/<ID>/s/<testId>), or null for a new test
 
-const fillMode = () => document.querySelector("#tFillMode input:checked").value;   // reopen | followup
 
 export async function show(pid, id = null) {
   person = null;
@@ -56,7 +55,6 @@ export async function show(pid, id = null) {
     selected = new Set(rec.completeness.toFill);       // the missing and skipped tests start ticked (Ayush, 18 Dec 2026)
     selectedFor = null;
     $(`eye-${rec.eye}`).checked = true;
-    $("fm-reopen").checked = true;
     $("tReason").value = "";
     $("tReasonOther").value = "";
     $("tReasonOther").hidden = true;
@@ -257,7 +255,7 @@ function drawControls({ active, h, status, filling, retaking, offline, stateOf }
 
   $("controlsTitle").textContent = filling ? (n ? `Fill in ${plural(n, "test")}` : "Fill in") : choosing ? "New test" : status === "review" ? (fill ? "Fill in more or finish" : "Repeat or finish") : "Controls";
   const rest = active?.pauseReason === "rest";
-  $("tMain").textContent = filling ? (!n ? "Nothing ticked" : fillMode() === "followup" ? `Start follow-up session (${n})` : `Fill in selected (${n})`)
+  $("tMain").textContent = filling ? (!n ? "Nothing ticked" : `Fill in selected (${n})`)
     : fill && status === "review" ? "Finish filling in"
     : rest ? "Start right eye"
     : { setup: "Start test", ready: "Start test", running: "Pause", paused: "Resume", done: "End session", review: "End session", loading: "Getting ready…", confirmingCancel: "Waiting for the participant" }[status] || "Please wait";
@@ -281,7 +279,7 @@ function drawControls({ active, h, status, filling, retaking, offline, stateOf }
 
   const redo = [...selected].filter((t) => stateOf(t)?.state === "recorded").length;
   const note = filling ? (!n ? "Tick tests in the grid to run them now."
-      : (fillMode() === "followup" ? "A follow-up session with only the ticked tests, linked to this one." : "New recordings go in this session's folder.")
+      : "New recordings go in this session's folder."
         + (redo ? ` ${plural(redo, "ticked test")} ${redo === 1 ? "is" : "are"} already recorded: the new recording overwrites the old one.` : ""))
     : live && n ? `${plural(n, "test")} added to repeat. ${n === 1 ? "It starts" : "They start"} ticked when ${retaking ? "these repeats are" : "the run is"} finished.`
     : status === "running" ? "Pause stops this test now; Resume runs it again from its beginning. Repeat starts it over as a new attempt."
@@ -322,7 +320,7 @@ function trackHTML(eye, plan, active, status, look, pick) {
       let [cls, what] = { ok: ["ok", "recorded"], fu: ["fu", "recorded in a follow-up session"], skipped: ["skip", "skipped"] }[look.outcome(n)] || ["todo", "not run"];
       if (active && active.trial === n && ["running", "paused"].includes(status)) { cls = "now"; what = "now"; }
       kinds.add(cls);
-      const label = `${name(k)}: ${what}${tries > 1 ? `, ${tries} attempts` : ""}`, text = `${short(k)}${tries > 1 ? `<sup>×${tries}</sup>` : ""}`;
+      const label = `${name(k)}: ${what}${tries > 1 ? `, ${tries} attempts` : ""}`, text = short(k);
       cells.push(pick
         ? `<button type="button" class="cell ${cls}" data-trial="${n}" aria-pressed="${selected.has(n)}" aria-label="${label}. Run again">${text}</button>`
         : `<span class="cell ${cls}${cls === "now" && status === "paused" ? " paused" : ""}" role="listitem" aria-label="${label}">${text}</span>`);
@@ -335,7 +333,6 @@ function trackHTML(eye, plan, active, status, look, pick) {
 // ---------------- buttons ----------------
 $("tHeadset").addEventListener("change", (e) => { chosenId = e.target.value; render(); });
 $("tEye").addEventListener("change", () => { render(); loadPlan(document.querySelector("#tEye input:checked").value); });
-$("tFillMode").addEventListener("change", () => render());
 $("tReason").addEventListener("change", () => { $("tReasonOther").hidden = $("tReason").value !== "other"; if (!$("tReasonOther").hidden) $("tReasonOther").focus(); });
 
 /** Ticks or unticks a test to run again (a grid cell, or the button in its enlarged graph). */
@@ -354,17 +351,16 @@ $("tClear").addEventListener("click", () => { selected = new Set(); render(); })
 
 $("tMain").addEventListener("click", async () => {
   const active = mine();
-  if (fill && !active) {                       // fill in the finished session: reopen it, or a follow-up session
+  if (fill && !active) {                       // fill in the finished session: always reopen it (21 Dec 2026: no follow-up sessions from here)
     const h = chosen();
     if (!h) return toast("Pair a headset first", { bad: true });
     const reason = $("tReason").value === "other" ? $("tReasonOther").value.trim() : $("tReason").value;
     if (!reason) { toast("Choose a reason first", { bad: true }); $("tReason").focus(); return; }
-    const mode = fillMode();
+    const mode = "reopen";
     const trials = [...selected].sort((a, b) => a - b);
     const ok = await send(`/api/tests/${encodeURIComponent(fill.id)}/fill`, { headset: h.id, trials, reason, mode });
     if (ok) sent(trials);
-    if (ok && mode === "followup") { toast("Follow-up session started"); location.hash = `#/p/${person.id}/test`; }   // moves to the new session's address
-    else if (ok) toast("Session reopened. The ticked tests run now.");
+    if (ok) toast("Session reopened. The ticked tests run now.");
     return;
   }
   if (!active || active.status === "ready") {

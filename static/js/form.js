@@ -3,7 +3,7 @@
 
 import { $, api, ask, esc, fillAvatar, fmtBytes, fmtWhenInline, setTop, state, toast } from "./core.js";
 
-const FIELDS = ["name", "gender", "age", "va_right", "va_left", "remarks"];
+const FIELDS = ["name", "gender", "age", "va_left", "va_right", "remarks"];
 const TYPES = [".pdf", ".png", ".jpg", ".jpeg"];
 const MAX_BYTES = 15 * 1024 * 1024;
 
@@ -89,7 +89,7 @@ function renderPreview() {
   $("pvName").textContent = v.name.trim() || "No name yet";
   $("pvMeta").textContent = [id, v.gender, v.age && `${v.age} years`].filter(Boolean).join(" · ");
   const rows = [
-    ["Visual acuity", v.va_right || v.va_left ? `R ${v.va_right || "—"} · L ${v.va_left || "—"}` : "Not measured"],
+    ["Visual Acuity", v.va_right || v.va_left ? `L ${v.va_left || "—"} · R ${v.va_right || "—"}` : "Not measured"],
     ["Reports", reports === 1 ? "1 file" : `${reports} files`],
   ];
   $("preview").innerHTML = rows.map(([k, val]) => `<dt>${k}</dt><dd>${esc(val)}</dd>`).join("");

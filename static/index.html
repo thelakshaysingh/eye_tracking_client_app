@@ -139,7 +139,7 @@
       <span class="end note num" id="listCount" aria-live="polite"></span>
     </div>
     <div class="table-wrap"><table class="table">
-      <thead><tr><th scope="col" style="width: 22%">Name</th><th class="wide-only" scope="col">ID</th><th class="wide-only" scope="col">Age</th><th class="wide-only" scope="col">Gender</th><th class="wide-only" scope="col">Visual acuity</th><th scope="col">Tests</th><th scope="col">Status</th><th class="wide-only" scope="col">Registered</th></tr></thead>
+      <thead><tr><th scope="col" style="width: 22%">Name</th><th class="wide-only" scope="col">ID</th><th class="wide-only" scope="col">Age</th><th class="wide-only" scope="col">Gender</th><th class="wide-only" scope="col">Visual Acuity</th><th scope="col">Tests</th><th scope="col">Status</th><th class="wide-only" scope="col">Registered</th></tr></thead>
       <tbody id="listRows"></tbody></table></div>
     <div class="empty" id="listEmpty" hidden></div>
   </section>
@@ -163,27 +163,26 @@
   <header><h1 class="headline" id="formTitle">New participant</h1><p class="sub" id="formSub">&nbsp;</p></header>
   <div class="row" style="align-items: flex-start">
     <form class="card wide" id="pForm" novalidate style="gap: 22px">
-      <div class="field"><label for="f-name">Full name</label><input class="input" id="f-name" name="name" maxlength="80" autocomplete="off" spellcheck="false" aria-describedby="e-name"><span class="field-error" id="e-name"></span></div>
+      <div class="field"><label for="f-name">Full Name</label><input class="input" id="f-name" name="name" maxlength="80" autocomplete="off" spellcheck="false" aria-describedby="e-name"><span class="field-error" id="e-name"></span></div>
       <div class="row" style="gap: 20px">
         <fieldset class="field"><legend>Gender</legend><div class="seg wrap" id="f-gender" role="radiogroup" aria-describedby="e-gender"></div><span class="field-error" id="e-gender"></span></fieldset>
-        <div class="field"><label for="f-age">Age in years</label><input class="input num" id="f-age" name="age" type="number" inputmode="numeric" min="1" max="120" aria-describedby="e-age"><span class="field-error" id="e-age"></span></div>
+        <div class="field"><label for="f-age">Age in Years</label><input class="input num" id="f-age" name="age" type="number" inputmode="numeric" min="1" max="120" aria-describedby="e-age"><span class="field-error" id="e-age"></span></div>
       </div>
       <div class="row" style="gap: 20px">
-        <div class="field"><label for="f-va_right">Visual acuity, right eye</label><select class="input" id="f-va_right" name="va_right"></select><span class="field-error" id="e-va_right"></span></div>
-        <div class="field"><label for="f-va_left">Visual acuity, left eye</label><select class="input" id="f-va_left" name="va_left"></select><span class="field-error" id="e-va_left"></span></div>
+        <div class="field"><label for="f-va_left">Visual Acuity, Left Eye</label><select class="input" id="f-va_left" name="va_left"></select><span class="field-error" id="e-va_left"></span></div>
+        <div class="field"><label for="f-va_right">Visual Acuity, Right Eye</label><select class="input" id="f-va_right" name="va_right"></select><span class="field-error" id="e-va_right"></span></div>
       </div>
-      <p class="hint" style="margin-top: -10px">Snellen, measured at 6 metres. Leave as “Not measured” if you don't have it yet.</p>
-      <div class="field"><span id="reportsLabel">Reports (optional)</span>
+      <div class="field"><span id="reportsLabel">Reports (Optional)</span>
         <ul class="list" id="existingFiles" hidden></ul><ul class="list" id="newFiles"></ul>
         <label class="drop" id="drop" for="f-files"><input class="sr" type="file" id="f-files" multiple accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" aria-labelledby="reportsLabel"><span class="wide-word">Drop PDF, PNG or JPG here (up to 15 MB each), or <u>choose files</u></span><span class="phone-word"><u>Add a file or photo</u><br>PDF, PNG or JPG, up to 15 MB each</span></label>
         <span class="field-error" id="e-files" role="alert"></span></div>
-      <div class="field"><label for="f-remarks">Doctor's remarks (optional)</label><textarea class="input" id="f-remarks" name="remarks" rows="5" maxlength="2000" placeholder="Wears glasses for distance; steady fixation in the practice run…"></textarea><span class="field-error" id="e-remarks"></span></div>
+      <div class="field"><label for="f-remarks">Doctor's Remarks (Optional)</label><textarea class="input" id="f-remarks" name="remarks" rows="5" maxlength="2000" placeholder="Wears glasses for distance; steady fixation in the practice run…"></textarea><span class="field-error" id="e-remarks"></span></div>
       <div class="toolbar form-actions" style="justify-content: flex-end"><span class="note" id="saveStatus" aria-live="polite"></span><a class="btn" id="cancelLink" href="#/">Cancel</a><button class="btn primary" id="saveBtn" type="submit">Create participant</button></div>
     </form>
     <aside class="card" aria-labelledby="ws" style="flex: 1 1 280px"><h2 class="h2" id="ws">What gets saved</h2>
       <div style="display: flex; align-items: center; gap: 14px"><span class="avatar" id="pvAvatar" aria-hidden="true"></span><div><strong id="pvName"></strong><br><span class="note" id="pvMeta"></span></div></div>
       <dl class="facts-list" id="preview"></dl>
-      <p class="promise">The headset only ever receives the ID, never the name.</p></aside>
+      </aside>
   </div>
 </section>
 
@@ -193,8 +192,8 @@
     <div class="grow"><h1 class="headline" id="pName">&nbsp;</h1><p class="sub" id="pSub">&nbsp;</p></div>
     <div class="toolbar actions"><a class="btn" id="pEdit" href="#/">Edit profile</a><a class="btn primary" id="pStart" href="#/">Start test</a></div></header>
   <div class="row">
-    <section class="card" aria-labelledby="va"><h2 class="h2" id="va">Visual acuity</h2>
-      <div class="kpis two"><div class="kpi"><p class="label">Right eye</p><p class="big md" id="vaR"></p></div><div class="kpi"><p class="label">Left eye</p><p class="big md" id="vaL"></p></div></div></section>
+    <section class="card" aria-labelledby="va"><h2 class="h2" id="va">Visual Acuity</h2>
+      <div class="kpis two"><div class="kpi"><p class="label">Left Eye</p><p class="big md" id="vaL"></p></div><div class="kpi"><p class="label">Right Eye</p><p class="big md" id="vaR"></p></div></div></section>
     <section class="card" aria-labelledby="rm"><div class="card-head"><h2 class="h2" id="rm">Doctor's remarks</h2><a class="end note" id="pEditRemarks" href="#/">Edit remarks</a></div><p class="remarks" id="pRemarks"></p><p class="note" id="pUpdated"></p></section>
     <section class="card" aria-labelledby="rp"><h2 class="h2" id="rp">Reports</h2><ul class="list" id="pReports"></ul>
       <label class="drop" id="pDrop" for="pFiles"><input class="sr" type="file" id="pFiles" multiple accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" aria-label="Add reports"><span id="pDropNote" aria-live="polite"><span class="wide-word">Drop PDF, PNG or JPG here (up to 15 MB each), or <u>choose files</u></span><span class="phone-word"><u>Add a file or photo</u><br>PDF, PNG or JPG, up to 15 MB each</span></span></label></section>
@@ -219,7 +218,6 @@
     <aside class="card flat controls" aria-labelledby="controlsTitle">
       <h2 class="h2" id="controlsTitle">New test</h2>
       <div id="tFill" hidden style="display: flex; flex-direction: column; gap: 14px">
-        <fieldset class="field"><legend>Save in</legend><div class="seg" id="tFillMode" role="radiogroup"><label><input type="radio" name="fillmode" id="fm-reopen" value="reopen" checked>This session</label><label><input type="radio" name="fillmode" id="fm-followup" value="followup">New session</label></div></fieldset>
         <div class="field"><label for="tReason">Reason</label><select class="input" id="tReason"><option value="">Choose a reason</option><option>Participant tired</option><option>Technical problem</option><option>Ran out of time</option><option value="other">Other</option></select>
           <input class="input" id="tReasonOther" maxlength="200" autocomplete="off" placeholder="Say why" aria-label="Say why" hidden></div>
       </div>
