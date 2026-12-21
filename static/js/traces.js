@@ -136,7 +136,9 @@ function mark() {
   b.disabled = running;
   b.setAttribute("aria-pressed", String(!running && added));
   b.className = `btn sm${running || added ? "" : " primary"}`;
-  b.textContent = running ? (live.paused ? "Paused on this test" : "Running now") : added ? "Added to repeat ✓ Remove" : live.later ? "Add to repeat after this run" : "Add to repeat";
+  // 21 Dec 2026: once queued, the button takes it off again: a red cross and "Don't repeat"
+  if (!running && added) b.innerHTML = `<svg class="dont-repeat" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>Don't repeat`;
+  else b.textContent = running ? (live.paused ? "Paused on this test" : "Running now") : live.later ? "Add to repeat after this run" : "Add to repeat";
 }
 
 // ---------------- drawing ----------------
