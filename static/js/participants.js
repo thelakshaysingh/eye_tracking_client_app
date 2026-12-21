@@ -1,6 +1,6 @@
 // The Participants list: search, filter, then click a row to open the profile.
 
-import { $, acuityText, api, avatar, countPeople, esc, fmtDate, pill, setTop } from "./core.js";
+import { $, acuityText, api, avatar, esc, fmtDate, pill, setTop } from "./core.js";
 
 let people = [];
 const filter = () => document.querySelector("#listFilter input:checked").value;      // all | fill | none
@@ -14,13 +14,13 @@ export async function show(params) {
   const data = await api("GET", "/api/participants");
   if (!data) return;
   people = data.participants;
-  countPeople(data);
   $("listSub").textContent = people.length ? `${people.length} registered, newest first · the next one is saved as ${data.next_id}` : "Nobody is registered yet";
   render();
 }
-const mark = () => setTop({ nav: filter() === "fill" ? "fill" : "all" });
+const mark = () => setTop({ nav: "participants" });
 
-const status = (p) => (p.to_fill ? pill("fill", `${p.to_fill} to fill`) : p.tests ? pill("", "Nothing to fill") : pill("none", "No tests"));
+// 21 Dec 2026: no tests "–"; tests still skipped, not run or running now "Incomplete"; otherwise "Complete"
+const status = (p) => (!p.tests ? `<span class="note" aria-label="No tests">–</span>` : p.to_fill || p.running ? pill("fill", "Incomplete") : pill("", "Complete"));
 
 function render() {
   const q = $("listQ").value.trim().toLowerCase();
@@ -38,7 +38,7 @@ function render() {
   $("listRows").closest("table").hidden = empty;
   $("listEmpty").innerHTML = !people.length ? `<b>No participants yet</b><span>Create the first one and it appears here.</span><a class="btn" href="#/new">New participant</a>`
     : q ? `<b>Nobody matches “${esc(q)}”</b><span>Try part of the name, or the ID such as P003.</span>`
-    : filter() === "fill" ? `<b>Nothing to fill in</b><span>Every finished session is complete.</span>` : `<b>Everyone has been tested</b>`;
+    : filter() === "fill" ? `<b>Nobody is incomplete</b><span>Every finished session is complete.</span>` : `<b>Everyone has been tested</b>`;
 }
 
 // Typing and filtering apply straight away and stay in the address, so Back returns to them.

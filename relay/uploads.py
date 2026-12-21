@@ -217,9 +217,25 @@ def to_fill_by_participant(tests: list[dict]) -> dict[str, int]:
 
 def progress_by_participant(tests: list[dict]) -> dict[str, dict]:
     """{participant: {planned, toFill}}: how many tests their finished sessions planned, and how many of those still
-    have to be filled in (skipped or never run), for the participants list and the admin console (19 Dec 2026). `tests`: every row of the tests table. Adds up completeness().toFill over a participant's finished
-    sessions, in three queries instead of one session_record() per session. Sessions that are running or open now don't
-    count, nor do follow-up sessions: what a follow-up didn't record is still missing from the session it follows."""
+    have to be filled in (skipped or never run), for the participants list and the admin console (19 Dec 2026).
+    `tests`: every row of the tests table. Sessions that are running or open now don't count, nor do follow-up
+    sessions: what a follow-up didn't record is still missing from the session it follows."""
+    counts: dict[str, dict] = {}
+    per_session = progress_by_session(tests)
+    for t in tests:
+        s = per_session.get(t["test_id"])
+        if not s or s["open"] or t.get("follows"):
+            continue
+        count = counts.setdefault(t["participant_id"], {"planned": 0, "toFill": 0})
+        count["planned"] += s["planned"]
+        count["toFill"] += s["toFill"]
+    return counts
+
+
+def progress_by_session(tests: list[dict]) -> dict[str, dict]:
+    """{session: {planned, toFill, open}} for every session in `tests` that has a plan: how many tests it planned, how
+    many are still skipped or never run (not recorded here nor in a follow-up), and whether it is running or open now.
+    Three queries instead of one session_record() per session (sessions list, 21 Dec 2026)."""
     with closing(storage.get_connection()) as conn:
         attempts = {(r["test_id"], r["trial"], r["attempt"]): r["outcome"]
                     for r in conn.execute("SELECT test_id, trial, attempt, outcome FROM attempts").fetchall()}
@@ -235,16 +251,14 @@ def progress_by_participant(tests: list[dict]) -> dict[str, dict]:
         if t.get("follows"):
             covered.setdefault(t["follows"], set()).update(
                 (i["eye"], i["test"]) for i in plans.get(t["test_id"], []) if (t["test_id"], i["trial"]) in recorded)
-    counts: dict[str, dict] = {}
+    sessions: dict[str, dict] = {}
     for t in tests:
         tid = t["test_id"]
-        if tid not in plans or t.get("follows") or t["outcome"] == "running" or tid in open_now:
+        if tid not in plans:
             continue
         missing = sum((tid, i["trial"]) not in recorded and (i["eye"], i["test"]) not in covered.get(tid, ()) for i in plans[tid])
-        count = counts.setdefault(t["participant_id"], {"planned": 0, "toFill": 0})
-        count["planned"] += len(plans[tid])
-        count["toFill"] += missing
-    return counts
+        sessions[tid] = {"planned": len(plans[tid]), "toFill": missing, "open": t["outcome"] == "running" or tid in open_now}
+    return sessions
 
 
 def session_record(test_id: str, links: bool = True) -> dict | None:

@@ -217,17 +217,6 @@ export function setTop({ nav = "", back = null, here = "", phoneBack = false } =
   }
 }
 
-/** The numbers in the sidebar that come from the participants list. Call it with every GET /api/participants. */
-export function countPeople(pd) {
-  $("navCount").textContent = pd.participants.length;
-  const fill = pd.participants.filter((p) => p.to_fill).length;
-  for (const id of ["navFill", "tabFill"]) {
-    $(id).hidden = !fill;
-    $(id).textContent = fill;
-    $(id).setAttribute("aria-label", `${fill} participant${fill === 1 ? "" : "s"}`);
-  }
-}
-
 // ---------------- questions: the page's own dialog instead of confirm() ----------------
 /** Asks, and resolves to true only for the yes button (Escape and "no" are false). One question at a time. */
 export function ask(title, text, yes, no) {

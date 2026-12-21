@@ -3,6 +3,7 @@
 //   #/                 Home
 //   #/new              New participant
 //   #/participants     Participants list (?q=ana keeps the search, ?filter=fill|none the filter)
+//   #/sessions         Every session of this doctor's participants, newest first
 //   #/p/P001           Participant profile
 //   #/p/P001/edit      Edit profile
 //   #/p/P001/test      Run a test for this participant
@@ -13,13 +14,14 @@
 //   #/password         Change password (the only screen while the admin asked the doctor to choose their own)
 // The admin has a page of their own, /admin (static/admin/): signing in here as the admin goes there.
 
-import { $, api, ask, countPeople, esc, hasSession, initTheme, pauseWord, sessionHref, setHTML, setTop, showNav, signedOut, state, stopPolling, toast, whenSignedOut } from "./core.js";
+import { $, api, ask, esc, hasSession, initTheme, pauseWord, sessionHref, setHTML, setTop, showNav, signedOut, state, stopPolling, toast, whenSignedOut } from "./core.js";
 import * as form from "./form.js";
 import * as headsets from "./headsets.js";
 import * as home from "./home.js";
 import * as list from "./participants.js";
 import { initPhone } from "./phone.js";
 import * as profile from "./profile.js";
+import * as sessions from "./sessions.js";
 import * as record from "./record.js";
 import * as test from "./test.js";
 
@@ -27,6 +29,7 @@ const routes = [
   [/^#?\/?$/, "home", () => home.show()],
   [/^#\/new$/, "form", () => form.show(null)],
   [/^#\/participants(?:\?(.*))?$/, "participants", (m) => list.show(new URLSearchParams(m[1] || ""))],
+  [/^#\/sessions$/, "sessions", () => sessions.show()],
   [/^#\/p\/(P\d+)$/, "profile", (m) => profile.show(m[1])],
   [/^#\/p\/(P\d+)\/edit$/, "form", (m) => form.show(m[1])],
   [/^#\/p\/(P\d+)\/test$/, "test", (m) => test.show(m[1])],
@@ -123,7 +126,6 @@ $("signinForm").addEventListener("submit", async (e) => {
   if (!setUser(await res.json())) return;
   route();
   checkLive();
-  refreshCounts();
 });
 
 async function signOut() {
@@ -167,7 +169,6 @@ $("passwordForm").addEventListener("submit", async (e) => {
   toast("Password changed");
   if (location.hash === "#/password" || !location.hash) { history.replaceState(null, "", "#/"); currentHash = "#/"; }
   route();
-  refreshCounts();
 });
 
 // ---------------- the "session running" banner (18 Dec 2026) ----------------
@@ -179,7 +180,6 @@ const liveWords = (h) => ({ loading: "getting ready", ready: "ready to start", r
   review: "tests done, choosing what to repeat", done: "finished, session still open", confirmingCancel: "cancel asked on the headset" })[h.status] || "session open";
 const inTrial = (h) => ["running", "paused"].includes(h.status) && h.trial;
 
-let openBefore = "";
 async function checkLive() {
   if (!state.user || state.mustChange) { $("liveBanner").hidden = true; return; }
   const asked = state.user, res = await fetch("/api/headsets").catch(() => null);
@@ -198,16 +198,10 @@ async function checkLive() {
   document.body.style.setProperty("--lives", away.length);
   setHTML($("tabLive"), away.map((h) => `<a class="live-line" href="${sessionHref(h.participant, h.testId)}"><span class="dot ${h.online ? "ring" : "off"}" aria-hidden="true"></span>
       <span><strong>${esc(h.participant)}</strong> ${esc(liveWords(h))}${inTrial(h) ? `, ${h.trial} of ${h.total}` : ""}${h.online ? "" : " (offline)"}</span><strong>Return</strong></a>`).join(""));
-  setHTML($("navLive"), live.map((h) => `<a class="nav-sub" href="${sessionHref(h.participant, h.testId)}"${here === sessionHref(h.participant, h.testId) ? ' aria-current="page"' : ""}>${esc(h.participant)}<span class="badge live num" style="padding: 0 8px">${inTrial(h) ? `${h.trial} / ${h.total}` : "open"}</span></a>`).join("")
-    || `<span class="nav-sub none">None running</span>`);
+  // under Sessions: the running session(s) only, nothing when none runs (21 Dec 2026)
+  $("navLive").hidden = !live.length;
+  setHTML($("navLive"), live.map((h) => `<a class="nav-sub" href="${sessionHref(h.participant, h.testId)}"${here === sessionHref(h.participant, h.testId) ? ' aria-current="page"' : ""}>${esc(h.participant)}<span class="badge live num" style="padding: 0 8px">${inTrial(h) ? `${h.trial} / ${h.total}` : "open"}</span></a>`).join(""));
   $("navHeadsets").textContent = `${hd.headsets.filter((h) => h.online).length} / ${hd.headsets.length}`;
-  const open = live.map((h) => h.testId).join();
-  if (open !== openBefore) { openBefore = open; refreshCounts(); }        // a session opened or closed: "To fill in" may have changed
-}
-async function refreshCounts() {
-  if (state.mustChange) return;
-  const pd = await fetch("/api/participants").then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  if (pd && state.user) countPeople(pd);
 }
 setInterval(checkLive, 3000);
 window.addEventListener("hashchange", checkLive);
@@ -231,5 +225,4 @@ if (setUser(me)) {
   try { why = sessionStorage.getItem("vfc.why") || ""; sessionStorage.removeItem("vfc.why"); } catch (e) { /* storage blocked */ }
   if (why && !state.user) signinError(why);          // the admin's page was signed out by another computer
   checkLive();
-  if (state.user) refreshCounts();
 }

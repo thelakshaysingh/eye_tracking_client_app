@@ -1,6 +1,6 @@
 /* VFC Analyser on phones (19 Dec 2026). index.html and admin/index.html load this file only up to 680 px wide, after
    style.css, so nothing here can change the website on a computer. Design: handoff/ARCHITECTURE.md section 6.
-   Screens with tabs: home, participants, headsets, password and all of /admin. The others have a back arrow and a bar
+   Screens with tabs: home, participants, sessions, headsets, password and all of /admin. The others have a back arrow and a bar
    with their main buttons (.dock, .form-actions, .actions) that stays at the bottom of the screen. */
 .phone-only { display: block; }
 .crumbs.phone-only, .card.phone-only { display: flex; }
@@ -44,7 +44,7 @@ body[data-at="signin"] { --dock: 0px; }
 .live-line { display: flex; align-items: center; gap: 14px; min-height: 52px; padding: 0 16px 0 18px; border-radius: 16px; background: var(--ok-bg); color: var(--ok-text); text-decoration: none; font-size: 14px; }
 .live-line > span:nth-child(2) { flex: 1; min-width: 0; }
 body:is([data-at="test"], [data-at="form"], [data-at="profile"], [data-at="record"]) :is(.tabs, .m-top) { display: none; }
-body:is([data-at="home"], [data-at="participants"], [data-at="headsets"], [data-at="password"]) #liveBanner { display: none; }
+body:is([data-at="home"], [data-at="participants"], [data-at="sessions"], [data-at="headsets"], [data-at="password"]) #liveBanner { display: none; }
 
 /* Back arrow: it shares the first line with the screen's title (or, on a profile, with Edit profile) */
 .icon-btn { height: 44px; }

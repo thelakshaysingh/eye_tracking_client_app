@@ -18,7 +18,7 @@
 //
 // A new test (#/p/<ID>/test) moves to its session address as soon as the server gives it a testId.
 
-import { $, TRIALS_PER_EYE, acuityText, api, ask, esc, eyeWord, fileLabel, fmtWhenInline, gridRow, headsetWords, kindNo, kpi, legend, pauseWord, perEye, sessionHref, setHTML, setTop, startPolling, toast, trialsFor } from "./core.js";
+import { $, TRIALS_PER_EYE, api, ask, esc, eyeWord, fileLabel, fmtWhenInline, gridRow, headsetWords, kindNo, kpi, legend, pauseWord, perEye, sessionHref, setHTML, setTop, startPolling, toast, trialsFor } from "./core.js";
 import { hideTraces, markTraces, showTraces } from "./traces.js";
 
 // About how long one trial takes on the headset (1 s hold, 20 s path, 1 s hold, fades).
@@ -65,7 +65,7 @@ export async function show(pid, id = null) {
   person = pd.participant;
   setTop({ nav: mine() ? "" : "participants", back: { label: person.name, href: `#/p/${person.id}` }, here: rec ? `Session of ${fmtWhenInline(rec.started)}` : "New test" });
   $("tName").textContent = person.name;
-  $("tSub").textContent = `${person.id} · visual acuity ${acuityText(person).replace(/^Not/, "not")}`;
+  $("tSub").textContent = person.id;
   chosenId = (mine() || headsets.find((h) => h.online && h.status === "login") || headsets.find((h) => h.online) || headsets[0])?.id || null;
   render();
   loadPlan(document.querySelector("#tEye input:checked").value);

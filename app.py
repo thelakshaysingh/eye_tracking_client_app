@@ -13,7 +13,7 @@ import storage
 from accounts import own_participant, require_doctor
 from relay.control import create_router as create_control_router
 from relay.hub import HeadsetHub
-from relay.uploads import create_router, session_record, to_fill_by_participant
+from relay.uploads import create_router, progress_by_session, session_record, to_fill_by_participant
 
 HERE = Path(__file__).resolve().parent
 app = FastAPI()
@@ -61,12 +61,30 @@ def list_participants(request: Request):
     for p in mine_only:
         mine = [t for t in tests if t["participant_id"] == p["id"]]
         people.append({**p, "tests": len(mine), "last_test": max((t["started_at"] for t in mine), default=""),
-                       "to_fill": to_fill.get(p["id"], 0)})
+                       "to_fill": to_fill.get(p["id"], 0), "running": any(t["outcome"] == "running" for t in mine)})
     return {
         "participants": people,
         "next_id": storage.next_id(),
         "tests_today": sum(t["started_at"][:10] == today for t in tests),
     }
+
+
+# ---------------- Sessions: every session of this doctor's participants, newest first (21 Dec 2026) ----------------
+@app.get("/api/sessions")
+def list_sessions(request: Request):
+    user = require_doctor(request)
+    people = {p["id"]: p for p in storage.participants_of(user["username"])}
+    tests = [t for t in storage.all_tests() if t["participant_id"] in people]
+    progress = progress_by_session(tests)
+    sessions = []
+    for t in sorted(tests, key=lambda t: t["started_at"], reverse=True):
+        s = progress.get(t["test_id"])
+        sessions.append({"test_id": t["test_id"], "participant_id": t["participant_id"], "name": people[t["participant_id"]]["name"],
+                         "started_at": t["started_at"], "ended_at": t.get("ended_at"), "eye": t["eye"], "headset": t["headset"],
+                         "outcome": t["outcome"], "follows": t.get("follows"), "has_plan": bool(t.get("plan")),
+                         "planned": s["planned"] if s else None, "to_fill": s["toFill"] if s else None,
+                         "open": s["open"] if s else t["outcome"] == "running"})
+    return {"sessions": sessions}
 
 
 @app.post("/api/participants")

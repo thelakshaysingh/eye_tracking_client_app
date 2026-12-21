@@ -522,3 +522,6 @@ fieldset.field legend { padding: 0; margin-bottom: 8px; }
    Here only what keeps the phone's extra pieces out of every other size. */
 .phone-only, .phone-word, .m-top, .tabs { display: none; }
 .part, .dock { display: contents; }
+
+/* 21 Dec 2026: room between the title and the line under it on the sign-in and password cards */
+.signin .headline + .sub { margin-top: 12px; }

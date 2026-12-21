@@ -1,7 +1,7 @@
 // A participant's profile: who they are, their acuity, the doctor's remarks,
 // their reports and every test they've done, each drawn as a small trial strip.
 
-import { $, api, esc, eyeWord, fillAvatar, fmtBytes, fmtDate, fmtWhen, fmtWhenInline, legend, minutesBetween, pill, sessionHref, setTop, stripHTML, toast, totalOf } from "./core.js";
+import { $, api, esc, eyeWord, fillAvatar, fmtBytes, fmtWhen, fmtWhenInline, legend, minutesBetween, pill, sessionHref, setTop, stripHTML, toast, totalOf } from "./core.js";
 
 let current = null;   // the participant on screen
 
@@ -14,7 +14,7 @@ export async function show(pid) {
 
   fillAvatar($("pAvatar"), p);
   $("pName").textContent = p.name;
-  $("pSub").textContent = `${p.id} · ${p.gender} · ${p.age} years · registered ${fmtDate(p.created_at)}`;
+  $("pSub").textContent = `${p.id} · ${p.gender} · ${p.age} years`;
   $("pEdit").href = `#/p/${p.id}/edit`;
   $("pStart").href = `#/p/${p.id}/test`;
   $("pEditRemarks").href = `#/p/${p.id}/edit`;
