@@ -526,3 +526,39 @@ fieldset.field legend { padding: 0; margin-bottom: 8px; }
 /* 21 Dec 2026: room between the title and the line under it on the sign-in and password cards */
 .signin .headline + .sub { margin-top: 12px; }
 #traceRepeat .dont-repeat { color: var(--error); }
+
+/* The visual field chart (vfc.js, 27 Dec 2026). The colours are the lab's VFC legend, the same in light and dark. */
+.vfc-dialog.one { width: min(560px, calc(100vw / var(--zoom) - 32px)); }
+.vfc-dialog .card-head { flex-wrap: nowrap; align-items: flex-start; }
+.vfc-dialog .card-head > div { min-width: 0; overflow-wrap: anywhere; }
+.vfc-dialog p { margin: 0; }
+.vfc-dialog h3 { margin: 0; font-size: 16px; }
+.vfc-wait { display: flex; align-items: center; gap: 14px; margin-top: 20px; }
+.vfc-wait[hidden] { display: none; }
+.vfc-dialog .vfc-wait svg { flex: none; width: 28px; fill: none; stroke: var(--line-strong); stroke-width: 3; animation: vfc-spin 1s linear infinite; }
+.vfc-dialog .vfc-wait svg path { stroke: var(--ok); stroke-width: 3; stroke-linecap: round; }
+#vfcBody { margin-top: 20px; }
+.vfc-eyes { display: flex; flex-wrap: wrap; gap: 28px 40px; }
+.vfc-eye { flex: 1 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.vfc-grid { position: relative; display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); }
+.vfc-grid span { aspect-ratio: 1; margin: 1px; border-radius: 3px; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.vfc-grid::before, .vfc-grid::after { content: ""; position: absolute; z-index: 1; }
+.vfc-grid::before { left: 0; right: 0; top: calc(50% - 1px); border-top: 2px dashed #d32f2e; }
+.vfc-grid::after { top: 0; bottom: 0; left: calc(50% - 1px); border-left: 2px dashed #d32f2e; }
+.v-severe { background: #d32f2e; color: #fff; } .v-b10 { background: #ff8a66; color: #1a1a1a; } .v-b15 { background: #ffccbb; color: #1a1a1a; }
+.v-b20 { background: #c8e6ca; color: #1a1a1a; } .v-b25 { background: #66bb6a; color: #1a1a1a; } .v-normal { background: #1c5e20; color: #fff; }
+.v-blind { background: #000; color: #fff; }
+:root[data-theme="dark"] .v-blind { box-shadow: inset 0 0 0 1px #8a8a8a; }
+.v-wait { background: var(--line-strong); animation: vfc-wait 1.4s ease-in-out infinite; }
+.vfc-sides { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); }
+.vfc-box { flex: 1; min-height: 160px; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 8px; padding: 24px; border-radius: 18px; background: var(--card-3); }
+.vfc-dialog .vfc-box p { color: var(--muted); }
+.vfc-box.line { flex-flow: row wrap; align-items: center; justify-content: space-between; min-height: 0; margin-bottom: 20px; padding: 10px 10px 10px 16px; border-radius: 14px; }
+.vfc-legend { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 10px; margin-top: 22px; font-size: 13px; line-height: 1.3; }
+.vfc-legend i { display: block; height: 14px; border-radius: 5px; margin-bottom: 6px; }
+.vfc-legend small { display: block; font-size: 13px; color: var(--muted); }
+.vfc-dialog .vfc-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: 18px; }
+@keyframes vfc-spin { to { transform: rotate(360deg); } }
+@keyframes vfc-wait { 50% { opacity: .4; } }
+@media (prefers-reduced-motion: reduce) { .v-wait, .vfc-dialog .vfc-wait svg { animation: none; } }
+@media print { .vfc-grid span, .vfc-legend i { print-color-adjust: exact; -webkit-print-color-adjust: exact; } }

@@ -20,6 +20,7 @@
 
 import { $, TRIALS_PER_EYE, api, ask, esc, eyeWord, fileLabel, fmtWhenInline, gridRow, headsetWords, kindNo, kpi, legend, pauseWord, perEye, sessionHref, setHTML, setTop, startPolling, toast, trialsFor } from "./core.js";
 import { hideTraces, markTraces, showTraces } from "./traces.js";
+import { openVfc } from "./vfc.js";
 
 // About how long one trial takes on the headset (1 s hold, 20 s path, 1 s hold, fades).
 const SECONDS_PER_TRIAL = 25;
@@ -211,6 +212,7 @@ function drawStatus({ active, h, status, filling, eye, total, done, ok, skipped,
   $("finding").textContent = text;
   $("tRecord").hidden = !sessionId;
   $("tDownload").hidden = !sessionId || !!active;         // not while it is open on a headset: it isn't complete yet
+  $("tVfc").hidden = $("tVfc2").hidden = !filling;        // a finished session with its record, like Download session
   if (sessionId) $("tDownload").dataset.download = sessionId;
   if (sessionId) $("tRecord").href = `${sessionHref(person.id, sessionId)}/record`;
   $("tMore").hidden = !sessionId;                         // phones: the same two, at the end of the page
@@ -387,6 +389,9 @@ $("tSkip").addEventListener("click", () => {
   if (active) send(`/api/headsets/${active.id}/command`, { command: "test.skipTrial" });
 });
 
+for (const id of ["tVfc", "tVfc2"]) $(id).addEventListener("click", () => {
+  if (fill) openVfc(fill.record.testId, `${person.name}, ${fill.record.follows ? "follow-up session" : "session"} of ${fmtWhenInline(fill.record.started)}`);
+});
 $("tRepeat").addEventListener("click", () => {
   const active = mine();
   if (active) send(`/api/headsets/${active.id}/command`, { command: "test.repeatTrial" });

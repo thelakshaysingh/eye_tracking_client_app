@@ -207,7 +207,7 @@
 <!-- ============ SESSION PAGE: new test, live, review, fill-in (test.js) ============ -->
 <section data-screen="test" hidden>
   <header class="head-row"><div class="grow"><h1 class="headline" id="tName">&nbsp;</h1><p class="sub" id="tSub">&nbsp;</p></div>
-    <div class="toolbar actions"><button class="btn sm" id="tDownload" type="button" hidden>Download session</button><a class="btn sm" id="tRecord" href="#/" hidden>Session record and log</a><span class="pill lg" id="statePill"></span></div></header>
+    <div class="toolbar actions"><button class="btn sm" id="tVfc" type="button" hidden>Show VFC</button><button class="btn sm" id="tDownload" type="button" hidden>Download session</button><a class="btn sm" id="tRecord" href="#/" hidden>Session record and log</a><span class="pill lg" id="statePill"></span></div></header>
   <div class="row">
     <section class="card wide" aria-labelledby="stateWord">
       <div class="part"><div><h2 class="h2 lg" id="stateWord">&nbsp;</h2><p class="sub" id="finding" style="font-size: 15px"></p></div>
@@ -237,7 +237,7 @@
     <div class="card-head"><h2 class="h2" id="gz">Tracking accuracy</h2><div class="legend"><span><i style="height: 3px; background: var(--gaze)"></i>Gaze</span><span><i style="height: 3px; background: var(--ball)"></i>Ball</span></div><span class="end note small">x over 20 s. Choose one to see x and y.</span></div>
     <div class="traces" id="traces"></div>
   </section>
-  <section class="card flat phone-only more" id="tMore" aria-label="More" hidden><a class="strong" id="tRecord2" href="#/">Session record and log</a><button class="btn" id="tDownload2" type="button">Download session</button></section>
+  <section class="card flat phone-only more" id="tMore" aria-label="More" hidden><a class="strong" id="tRecord2" href="#/">Session record and log</a><button class="btn" id="tVfc2" type="button">Show VFC</button><button class="btn" id="tDownload2" type="button">Download session</button></section>
 </section>
 
 <!-- ============ SESSION RECORD AND LOG (record.js) ============ -->
@@ -286,6 +286,13 @@
   <div class="card-head"><h2 id="traceTitle" style="margin: 0">&nbsp;</h2><span class="end row-r"><button class="btn sm" id="traceRepeat" type="button" hidden>Add to repeat</button><button class="btn sm" id="traceClose" type="button">Close</button></span></div>
   <div class="toolbar" style="margin-top: 12px"><div class="toolbar" id="traceAttempts" hidden></div><div class="legend"><span><i style="height: 3px; background: var(--gaze)"></i>Gaze</span><span><i style="height: 3px; background: var(--ball)"></i>Ball</span></div><a class="end strong" id="traceFile" href="#/" download>&nbsp;</a></div>
   <div id="traceLarge"></div>
+</dialog>
+
+<!-- The visual field chart of a session (vfc.js) -->
+<dialog class="trace-dialog vfc-dialog" id="vfcDialog" aria-labelledby="vfcTitle">
+  <div class="card-head"><div><h2 id="vfcTitle" style="margin: 0">Visual field chart (VFC)</h2><p class="note" id="vfcAbout" style="margin: 4px 0 0"></p></div><span class="end row-r"><button class="btn sm" id="vfcClose" type="button">Close</button></span></div>
+  <div class="vfc-wait" id="vfcWait" role="status" hidden><svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="11"/><path d="M14 3a11 11 0 0 1 11 11"/></svg><div><strong>Generating the VFC, please wait</strong><p class="note">The model is reading the recordings. You can close this window; it carries on.</p></div></div>
+  <div id="vfcBody"></div>
 </dialog>
 
 <!-- Every question before something that can't be undone (core.js ask) and the rename box (headsets.js) -->

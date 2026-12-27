@@ -11,6 +11,7 @@ import admin
 import datafiles
 import storage
 from accounts import own_participant, require_doctor
+from relay import vfc
 from relay.control import create_router as create_control_router
 from relay.hub import HeadsetHub
 from relay.uploads import create_router, progress_by_session, session_record, to_fill_by_participant
@@ -171,6 +172,9 @@ app.include_router(admin.create_router(hub))
 
 # ---------------- Trial uploads from the headset (relay/uploads.py) ----------------
 app.include_router(create_router())
+
+# ---------------- The visual field chart (relay/vfc.py) ----------------
+app.include_router(vfc.create_router())
 
 
 # Static assets (on Cloudflare the asset CDN serves them and this folder isn't bundled)

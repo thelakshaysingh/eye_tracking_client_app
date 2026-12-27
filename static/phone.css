@@ -181,6 +181,13 @@ body[data-at="profile"] .crumbs .note { white-space: nowrap; overflow: hidden; t
 .trace-dialog svg text { font-size: 12px; }
 #traceRepeat { position: fixed; z-index: 2; left: 16px; right: 16px; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); min-height: 58px; font-size: 16px; border-radius: 15px; }
 
+/* The visual field chart: the whole screen too, one eye under the other */
+.vfc-dialog, .vfc-dialog.one { width: 100vw; padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px)); }
+.vfc-dialog .card-head { align-items: flex-start; }
+.vfc-eye { flex-basis: 100%; }
+.vfc-grid span { font-size: 13px; }
+.vfc-box { min-height: 120px; background: var(--card); }
+
 /* Session record */
 #rGrid, #rTests-card .table-wrap { display: none; }
 [data-screen="record"] .actions .btn { flex: 1; }

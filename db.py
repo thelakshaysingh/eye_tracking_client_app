@@ -41,6 +41,7 @@ PRIMARY_KEYS = {
     "trials": ("test_id", "trial", "attempt"),
     "headsets": ("device_id",),
     "signins": ("username",),
+    "vfc": ("test_id", "eye"),
 }
 
 
