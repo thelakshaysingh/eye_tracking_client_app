@@ -56,6 +56,7 @@ CREATE TABLE IF NOT EXISTS trials (
     test_no INTEGER,        -- 1-12 within the eye
     kind TEXT,              -- smooth | saccadic
     trajectory_id TEXT,
+    rate_hz INTEGER,        -- rows per second of the recording (27 Dec 2026)
     PRIMARY KEY (test_id, trial, attempt)
 );
 

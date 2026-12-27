@@ -2,13 +2,14 @@
 // ones (x and y over the 20 s; x is positive to the right, y is positive upwards) with a choice of attempt. Grey = the ball, green = the tested eye.
 //
 // The ball comes from static/trajectories/<trajectoryId>.csv, copies of the Unity project's
-// Assets/Resources/Trajectories (sample,x,y,z in cm from the tested eye, 70 rows a second). If those files change
+// Assets/Resources/Trajectories (sample,x,y,z in cm from the tested eye, any number of rows over 20 s). If those files change
 // there, copy them here too. The gaze comes from GET /api/tests/<id>/trials/<n>/trace (relay/uploads.py gaze_trace).
-// Both are drawn in degrees from straight ahead and matched by trajectory row.
+// Both are drawn in cm on the plane the ball moves on, 120 cm ahead; 0 = straight ahead of the tested eye. They are
+// matched by time along the path, so the recording and the path can have different numbers of rows (27 Dec 2026).
 
 import { $, api, esc, fileLabel, testWords } from "./core.js";
 
-const ROWS_PER_SECOND = 70, RANGE = 32;      // degrees shown above and below straight ahead
+const SECONDS = 20, RANGE = 75;      // how long a path lasts; cm shown each side of straight ahead
 let shown = "";            // what the panel shows now: the session and its recorded files
 let asked = "";            // the last session + attempts looked up
 let retries = 0;           // a test can finish a moment before its file arrives: look again a few times
@@ -21,7 +22,6 @@ const cache = new Map();   // url -> promise of its data
 
 const recorded = (t) => t.attempts.filter((a) => a.file);
 const counts = (t) => recorded(t).find((a) => a.attempt === t.final?.attempt) || recorded(t).at(-1);   // the attempt that counts
-const degrees = (a, ahead) => Math.atan2(a, ahead) * 180 / Math.PI;
 
 function once(url, load) {
   if (!cache.has(url)) cache.set(url, load().then((data) => { if (!data) cache.delete(url); return data; }, () => { cache.delete(url); return null; }));
@@ -31,10 +31,10 @@ function once(url, load) {
 const ballOf = (id) => once(`/static/trajectories/${encodeURIComponent(id)}.csv`, async function () {
   const res = await fetch(`/static/trajectories/${encodeURIComponent(id)}.csv`);
   if (!res.ok) return null;
-  const ball = { sample: [], x: [], y: [] };
-  for (const line of (await res.text()).trim().split("\n").slice(1)) {
-    const [sample, x, y, z] = line.split(",").map(Number);
-    ball.sample.push(sample); ball.x.push(degrees(x, z)); ball.y.push(degrees(y, z));
+  const ball = { t: [], x: [], y: [] }, rows = (await res.text()).trim().split("\n").slice(1);
+  for (const line of rows) {
+    const [sample, x, y] = line.split(",").map(Number);
+    ball.t.push(sample * SECONDS / rows.length); ball.x.push(x); ball.y.push(y);      // 1400 rows = 70 a second, 1200 = 60
   }
   return ball;
 });
@@ -142,10 +142,10 @@ function mark() {
 }
 
 // ---------------- drawing ----------------
-/** An SVG path through (row, degrees); a break where the gaze was lost. */
+/** An SVG path through (seconds, cm); a break where the gaze was lost. */
 function path(line, axis, X, Y) {
   let d = "", pen = "M";
-  line.sample.forEach((s, i) => {
+  line.t.forEach((s, i) => {
     const v = line[axis][i];
     if (v === null) { pen = "M"; return; }
     d += `${pen}${X(s).toFixed(1)} ${Y(v).toFixed(1)}`;
@@ -153,26 +153,26 @@ function path(line, axis, X, Y) {
   });
   return d;
 }
-const lastRow = (ball, gaze) => Math.max(1, (ball || gaze).sample.at(-1) || 1);
+const lastTime = (ball, gaze) => Math.max(1, (ball || gaze).t.at(-1) || 1);
 
 function lines(ball, gaze, axis, X, Y) {
   return `${ball ? `<path class="ball" d="${path(ball, axis, X, Y)}"/>` : ""}<path class="gaze" d="${path(gaze, axis, X, Y)}"/>`;
 }
 
 function small(ball, gaze) {
-  const end = lastRow(ball, gaze), W = 240, H = 84;
+  const end = lastTime(ball, gaze), W = 240, H = 84;
   return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><path class="zero" d="M0 ${H / 2}H${W}"/>`
     + `${lines(ball, gaze, "x", (s) => s / end * W, (v) => H / 2 - v / RANGE * H / 2)}</svg>`;
 }
 
 function large(ball, gaze, axis) {
   const phone = matchMedia("(max-width: 680px)").matches;       // a narrower drawing, so its words stay readable
-  const W = phone ? 350 : 900, H = phone ? 210 : 230, left = phone ? 38 : 52, right = 12, top = 8, bottom = 26, end = lastRow(ball, gaze), seconds = end / ROWS_PER_SECOND;
+  const W = phone ? 350 : 900, H = phone ? 210 : 230, left = phone ? 38 : 52, right = 12, top = 8, bottom = 26, end = lastTime(ball, gaze);
   const X = (s) => left + s / end * (W - left - right), Y = (v) => top + (H - top - bottom) * (0.5 - v / RANGE / 2);
-  const grid = [-20, 0, 20].map((v) => `<path class="${v ? "rule" : "zero"}" d="M${left} ${Y(v)}H${W - right}"/><text x="${left - 8}" y="${Y(v) + 4}" text-anchor="end">${v < 0 ? "−" : ""}${Math.abs(v)}°</text>`).join("");
+  const grid = [-50, 0, 50].map((v) => `<path class="${v ? "rule" : "zero"}" d="M${left} ${Y(v)}H${W - right}"/><text x="${left - 8}" y="${Y(v) + 4}" text-anchor="end">${v < 0 ? "−" : ""}${Math.abs(v)}</text>`).join("");
   let ticks = "";
-  for (let s = 0; s <= seconds + 0.1; s += 5) ticks += `<text x="${X(Math.min(end, s * ROWS_PER_SECOND))}" y="${H - 6}" text-anchor="${s ? (s + 5 > seconds + 0.1 ? "end" : "middle") : "start"}">${s} s</text>`;
-  return `<h3>${axis}</h3><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${axis} over time: the ball and the recorded gaze">${grid}${ticks}`
+  for (let s = 0; s <= end + 0.1; s += 5) ticks += `<text x="${X(Math.min(end, s))}" y="${H - 6}" text-anchor="${s ? (s + 5 > end + 0.1 ? "end" : "middle") : "start"}">${s} s</text>`;
+  return `<h3>${axis} (cm)</h3><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${axis} in centimetres over time: the ball and the recorded gaze">${grid}${ticks}`
     + `<svg x="${left}" y="${top}" width="${W - left - right}" height="${H - top - bottom}" viewBox="${left} ${top} ${W - left - right} ${H - top - bottom}">${lines(ball, gaze, axis, X, Y)}</svg></svg>`;
 }
 

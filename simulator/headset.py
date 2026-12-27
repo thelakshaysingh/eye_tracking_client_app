@@ -274,7 +274,7 @@ class FakeHeadset:
             if self.upload:
                 covered = {"left": "right", "right": "left"}[eye]          # testing the left eye = right eye covered
                 upload_id = await self.upload(self.config["testId"], trial, self.attempt, covered,
-                                              max(10, int(self.trial_seconds * 70)))
+                                              max(10, int(self.trial_seconds * 60)))
             await self._trial_completed("ok", duration_ms=int(self.trial_seconds * 1000), upload_id=upload_id)
             await self._next_trial(from_runner=True)
 

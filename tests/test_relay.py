@@ -482,7 +482,7 @@ def test_file_labels_and_old_trajectory_names(client):
 
 
 def test_gaze_trace_for_the_graphs(client):
-    """GET .../trace: the tested eye's gaze in degrees, matched to the trajectory row; lost gaze is null."""
+    """GET .../trace: the tested eye's gaze in cm on the ball's plane, by time along the path; lost gaze is null."""
     import storage
     from relay.uploads import gaze_trace
     text = make_csv(rows=70, trial=1, bad_fraction=0.2).encode()
@@ -494,11 +494,38 @@ def test_gaze_trace_for_the_graphs(client):
     assert client.get("/api/tests/trace-1/trials/1/trace").status_code == 401
     sign_in(client)
     trace = client.get("/api/tests/trace-1/trials/1/trace").json()
-    assert trace["eye"] == "left" and trace["sample"] == list(range(70)) and None in trace["x"]
-    ball = [math.degrees(math.atan2(0.35 * math.sin(k / 70 * math.pi), 1.2)) for k in range(70)]
-    assert all(abs(g - b) < 1 for g, b in zip(trace["x"], ball) if g is not None)
+    assert trace["eye"] == "left" and trace["t"] == [round((k * 70 // 60) / 70, 3) for k in range(70)] and None in trace["x"]
+    ball = [35 * math.sin((k * 70 // 60) / 70 * math.pi) for k in range(70)]
+    assert all(abs(g - b) < 2 for g, b in zip(trace["x"], ball) if g is not None)
     assert client.get("/api/tests/trace-1/trials/2/trace").status_code == 404
     assert gaze_trace(make_csv(rows=5, extras=False).encode(), "left") is None
+
+
+def test_trace_times_fit_any_recording_rate_and_path_length():
+    """27 Dec 2026: 60 or 70 rows a second, and paths of 1400 or (later) 1200 rows, all run from 0 to 20 s."""
+    import csv
+    import io
+    from relay.uploads import gaze_trace
+    for hz, rows in ((60, 1200), (70, 1400), (30, 600)):
+        t = gaze_trace(make_csv(rows=rows, hz=hz).encode(), "left")["t"]
+        assert len(t) == rows and t[0] == 0 and 19.9 < t[-1] < 20
+    table = list(csv.DictReader(io.StringIO(make_csv(rows=1200, hz=60))))
+    for k, row in enumerate(table):
+        row["sample"] = str(k)                       # a path of 1200 rows, played at 60 a second
+    out = io.StringIO()
+    writer = csv.DictWriter(out, table[0].keys())
+    writer.writeheader()
+    writer.writerows(table)
+    t = gaze_trace(out.getvalue().encode(), "left")["t"]
+    assert t[600] == 10 and 19.9 < t[-1] < 20
+
+
+def test_a_short_recording_depends_on_its_rate():
+    from relay.uploads import is_short, read_csv
+    for hz, full in ((60, 1200), (70, 1400), (72, 1439), (30, 600)):
+        assert read_csv(make_csv(rows=full, hz=hz).encode(), 1)[3] == hz
+        assert not is_short(full, hz) and is_short(full - 10, hz)
+    assert not is_short(1400, None) and is_short(1200, None)          # saved before the rate was
 
 
 def test_the_website_has_every_trajectory_of_the_plan():
@@ -506,4 +533,4 @@ def test_the_website_has_every_trajectory_of_the_plan():
     folder = Path(__file__).resolve().parent.parent / "static" / "trajectories"
     for item in p.plan_for("left"):
         lines = (folder / f"{item['trajectoryId']}.csv").read_text().split()
-        assert lines[0] == "sample,x,y,z" and len(lines) == 1401
+        assert lines[0] == "sample,x,y,z" and len(lines) in (1401, 1201)      # 20 s at 70 or 60 rows a second

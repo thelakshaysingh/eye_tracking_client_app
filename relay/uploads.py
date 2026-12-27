@@ -5,7 +5,7 @@
     GET  /api/health                                    anyone can check the server is up (no data)
     GET  /api/tests/{testId}/trials                     the website lists a test's trials   (signed in)
     GET  /api/tests/{testId}/trials/{n}/file            the website downloads one trial     (signed in)
-    GET  /api/tests/{testId}/trials/{n}/trace           the gaze of one trial in degrees, for the graphs  (signed in)
+    GET  /api/tests/{testId}/trials/{n}/trace           the gaze of one trial in cm, for the graphs       (signed in)
     GET  /api/trials/recent                             the 50 newest uploads               (signed in)
     GET  /api/tests/{testId}/session                    the session record (session.json)  (signed in)
     GET  /api/tests/{testId}/download                   everything about one session, as a ZIP (bundle.py)  (signed in)
@@ -46,10 +46,10 @@ import gzip
 import hmac
 import io
 import json
-import math
 import os
 import re
 import secrets
+import statistics
 import zlib
 from contextlib import closing
 from datetime import datetime
@@ -162,6 +162,12 @@ def name_in_session(path: str) -> str:
     return "/".join(parts[-3:] if "replaced" in parts[-3:-2] else parts[-1:])
 
 
+def is_short(samples: int, rate_hz: int | None) -> bool:
+    """Fewer rows than a full 20 s test: 1200 at 60 rows a second, 1400 at 70. The last row falls just before 20 s, so
+    19.98 s is asked for (that leaves room for one row). Files from before 27 Dec 2026 have no rate saved: they are 70."""
+    return samples < int(19.98 * (rate_hz or 70)) + 1
+
+
 def final_attempt(attempts: list[dict]) -> dict | None:
     """The attempt that counts: the latest one that finished ok; else the latest skip (no file); else None."""
     oks = [a for a in attempts if a["outcome"] == "ok"]
@@ -175,7 +181,7 @@ def tests_with_attempts(test_id: str, plan: list[dict]) -> list[dict]:
     """The plan, each test with every attempt (its file, sitting and date) and the attempt that counts."""
     with closing(storage.get_connection()) as conn:
         files = {(r["trial"], r["attempt"]): dict(r) for r in conn.execute(
-            "SELECT trial, attempt, path, samples, valid_percent, received_at FROM trials WHERE test_id = ?", (test_id,))}
+            "SELECT trial, attempt, path, samples, rate_hz, valid_percent, received_at FROM trials WHERE test_id = ?", (test_id,))}
     by_trial: dict[int, list[dict]] = {}
     for a in storage.attempts_of(test_id):
         by_trial.setdefault(a["trial"], []).append(a)
@@ -192,7 +198,8 @@ def tests_with_attempts(test_id: str, plan: list[dict]) -> list[dict]:
             attempts.append({"attempt": a["attempt"], "segment": a.get("segment") or 1, "recordedOn": when[:10] if when else None,
                              "phase": a.get("phase"), "outcome": a["outcome"],
                              "file": name_in_session(f["path"]) if f else None,
-                             "samples": f["samples"] if f else None, "validPercent": f["valid_percent"] if f else None})
+                             "samples": f["samples"] if f else None,
+                             "short": is_short(f["samples"], f["rate_hz"]) if f else None, "validPercent": f["valid_percent"] if f else None})
         for a in attempts:                             # recorded, then overwritten by a later attempt
             if a["outcome"] == "ok" and not a["file"] and any(b["file"] and b["attempt"] > a["attempt"] for b in attempts):
                 a["replaced"] = True
@@ -387,7 +394,8 @@ def ensure_tables() -> None:
             )
         """)
         have = [r[1] for r in conn.execute("PRAGMA table_info(trials)")]
-        for column, kind in (("test_no", "INTEGER"), ("kind", "TEXT"), ("trajectory_id", "TEXT")):   # 2 Dec 2026
+        for column, kind in (("test_no", "INTEGER"), ("kind", "TEXT"), ("trajectory_id", "TEXT"),   # 2 Dec 2026
+                             ("rate_hz", "INTEGER")):                                             # 27 Dec 2026
             if column not in have:
                 conn.execute(f"ALTER TABLE trials ADD COLUMN {column} {kind}")
         conn.commit()
@@ -444,8 +452,8 @@ def unpack(body: bytes) -> tuple[bytes, bytes]:
     return body, body
 
 
-def read_csv(text: bytes, trial: int) -> tuple[int, int, str]:
-    """Checks the header and every row. Returns (rows, valid rows, eye_occluded)."""
+def read_csv(text: bytes, trial: int) -> tuple[int, int, str, int | None]:
+    """Checks the header and every row. Returns (rows, valid rows, eye_occluded, rows per second or None)."""
     try:
         rows = csv.reader(io.StringIO(text.decode("utf-8-sig"), newline=""))
     except UnicodeDecodeError:
@@ -460,6 +468,7 @@ def read_csv(text: bytes, trial: int) -> tuple[int, int, str]:
 
     samples = valid = 0
     eye = ""
+    times: list[float] = []
     try:
         for row in rows:
             if not row:
@@ -478,24 +487,50 @@ def read_csv(text: bytes, trial: int) -> tuple[int, int, str]:
                     valid += 1
             except ValueError:
                 pass   # an unreadable confidence counts as not valid
+            try:
+                times.append(float(row[col["t_ms"]]))
+            except ValueError:
+                pass
     except csv.Error:
         raise UploadError(400, "invalid_message", "The CSV could not be read") from None
     if samples == 0:
         raise UploadError(400, "invalid_message", "The CSV has a header but no rows")
-    return samples, valid, eye
+    steps = [b - a for a, b in zip(times, times[1:]) if b > a]
+    return samples, valid, eye, round(1000 / statistics.median(steps)) if steps else None   # the median ignores gaps
+
+
+def path_rate(rows: list[dict]) -> int:
+    """How many trajectory rows a second the headset played (70; 60 once the paths have 1200 rows), read from how fast
+    `sample` rises while the ball moves. 70 if under a second of motion was recorded."""
+    moving, last = [], None
+    for row in rows:
+        try:
+            sample, t = float(row["sample"]), float(row["t_ms"]) / 1000
+        except (TypeError, ValueError):
+            continue
+        if sample > 0 and sample != last:            # leaves out the holds before and after the path (before 2 Dec 2026)
+            moving.append((t, sample))
+        last = sample
+    if len(moving) < 2 or moving[-1][0] - moving[0][0] < 0.9:
+        return 70
+    return max(1, round((moving[-1][1] - moving[0][1]) / (moving[-1][0] - moving[0][0])))
 
 
 def gaze_trace(text: bytes, eye: str) -> dict | None:
-    """The gaze of one eye, for the website's graphs: {eye, sample: [...], x: [...], y: [...]}. sample = the trajectory
-    row on screen at that moment; x/y = degrees right/up of straight ahead, relative to the head (like the
-    trajectory, which is centred on the tested eye), or None where the gaze wasn't valid.
+    """The gaze of one eye, for the website's graphs: {eye, t: [...], x: [...], y: [...]}. t = seconds along
+    the ball's path, from the trajectory row on screen at that moment, so it holds for any recording rate and for
+    paths of 1400 or 1200 rows. x/y = centimetres right/up of the point straight ahead of the tested eye, where its
+    line of sight meets the plane the ball moves on (120 cm away): the same centimetres as the trajectory files.
+    None where the gaze wasn't valid.
     None if the recording has no head-relative columns (only very old or foreign files)."""
     rows = csv.DictReader(io.StringIO(text.decode("utf-8-sig"), newline=""))
     side = "r" if eye == "right" else "l"
     gx, gy, gz, conf = (f"gaze_dir_head_{side}_x", f"gaze_dir_head_{side}_y", f"gaze_dir_head_{side}_z", f"conf_{side}")
-    if not {"sample", gx, gy, gz} <= set(rows.fieldnames or []):
+    if not {"sample", "ball_head_z", gx, gy, gz} <= set(rows.fieldnames or []):
         return None
-    out: dict = {"eye": eye, "sample": [], "x": [], "y": []}
+    rows = list(rows)
+    rate = path_rate(rows)
+    out: dict = {"eye": eye, "t": [], "x": [], "y": []}
     for row in rows:
         try:
             sample = round(float(row["sample"]))
@@ -505,11 +540,12 @@ def gaze_trace(text: bytes, eye: str) -> dict | None:
         try:
             ahead = float(row[gz])
             if float(row[conf]) >= VALID_CONFIDENCE and ahead > 0:
-                x = round(math.degrees(math.atan2(float(row[gx]), ahead)), 2)
-                y = round(math.degrees(math.atan2(float(row[gy]), ahead)), 2)
+                plane = float(row["ball_head_z"]) * 100      # metres in the file
+                x = round(plane * float(row[gx]) / ahead, 2)
+                y = round(plane * float(row[gy]) / ahead, 2)
         except (TypeError, ValueError):
             pass
-        out["sample"].append(sample)
+        out["t"].append(round(sample / rate, 3))
         out["x"].append(x)
         out["y"].append(y)
     return out
@@ -547,7 +583,7 @@ def create_router() -> APIRouter:
             refuse_overwrite(test_id, trial, attempt_no)
 
             csv_bytes, stored = unpack(await read_body(request))
-            samples, valid, eye = read_csv(csv_bytes, trial)
+            samples, valid, eye, rate = read_csv(csv_bytes, trial)
         except UploadError as err:
             return reply_error(err)
 
@@ -581,12 +617,12 @@ def create_router() -> APIRouter:
                 conn.execute("DELETE FROM trials WHERE test_id = ? AND trial = ? AND attempt < ?", (test_id, trial, attempt_no))
             conn.execute(
                 "INSERT OR REPLACE INTO trials (test_id, trial, attempt, participant, device_id, eye_occluded, samples,"
-                " valid_percent, bytes, path, received_at, client, test_no, kind, trajectory_id)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                " valid_percent, bytes, path, received_at, client, test_no, kind, trajectory_id, rate_hz)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (test_id, trial, attempt_no, participant if PARTICIPANT.fullmatch(participant) else None,
                  device_id if DEVICE_ID.fullmatch(device_id) else None, eye, samples, percent, len(stored),
                  dest.relative_to(storage.DATA_DIR).as_posix(), storage.now(), request.client.host if request.client else None,
-                 item.get("test"), item.get("kind"), item.get("trajectoryId")))
+                 item.get("test"), item.get("kind"), item.get("trajectoryId"), rate))
             conn.commit()
         discard(list(earlier.values()), keep=dest)        # files with other names (_a2, from before)
         storage.log_event(test_id, "file received", {"trial": trial, "attempt": attempt_no, "file": dest.name,

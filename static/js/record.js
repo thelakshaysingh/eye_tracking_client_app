@@ -75,7 +75,7 @@ function renderTests(rec, testId) {
     const counted = t.attempts.find((a) => f && a.attempt === f.attempt);
     const file = f?.file ? `<a class="link" href="/api/tests/${encodeURIComponent(testId)}/trials/${t.trial}/file?attempt=${f.attempt}">${esc(f.file)}</a>` : "—";
     const rows = counted?.samples ?? null, valid = counted?.validPercent ?? null;
-    const lowRows = rows !== null && rows < 1400, lowValid = valid !== null && valid < 80;   // a full trial is 1400 rows
+    const lowRows = !!counted?.short, lowValid = valid !== null && valid < 80;   // short: relay/uploads.py is_short
     return `<tr class="${t.state}">
       <th scope="row" class="strong">${esc(testName(t))}</th><td>${esc(kindWord(t.kind))}</td><td class="note">${esc(t.trajectoryId || "")}</td>
       <td><div class="atts">${chips}</div></td><td>${f && f.outcome === "ok" ? `a${f.attempt}` : "—"}</td><td>${file}</td>
@@ -93,7 +93,7 @@ function renderTestList(rec, testId) {
   $("rTestList").innerHTML = [...groups].map(([name, tests], i) => `<details${i ? "" : " open"}><summary><strong>${esc(name)}</strong><span class="note small">${tests.filter((t) => t.final?.outcome === "ok").length} of ${tests.length}</span></summary>
     <ul class="list">${tests.map((t) => {
       const f = t.final, a = t.attempts.find((x) => f && x.attempt === f.attempt);
-      const low = (a?.samples ?? 1400) < 1400 || (a?.validPercent ?? 100) < 80;
+      const low = a?.short || (a?.validPercent ?? 100) < 80;
       const facts = a?.samples != null ? `${a.samples} rows${a.validPercent != null ? ` · ${Math.round(a.validPercent * 10) / 10} % valid` : ""}` : "";
       const word = t.state === "followUp" ? "in a follow-up" : f ? `a${f.attempt} ${outcomeWord[f.outcome] || f.outcome}` : "not run";
       return `<li><span class="who"><strong>${esc(testName(t))}</strong>${facts ? `<span class="small ${low ? "warn" : "note"}">${facts}</span>` : ""}${t.attempts.length > 1 ? `<span class="note small">${t.attempts.length} attempts</span>` : ""}</span>
