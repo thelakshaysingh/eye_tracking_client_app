@@ -181,6 +181,8 @@ Pair it from the website as before.
   Back up `/var/lib/vfc` before the first start of this version: the older version can't find files after the move.
 - **Where the data is:** PostgreSQL holds the tables (accounts, participants, sessions, attempts, log, the list of files). The CSVs, session.json
   and reports are files in `/var/lib/vfc/doctors/<username>/<ID>/` on the VM disk; they are not in PostgreSQL.
+  Each new recording also gives a CSV with only the tested eye's gaze on the screen (x, y in cm), for the model, under the same names in
+  `/var/lib/vfc/model_input/`.
 - **A full backup by hand** (on the VM; keep both files private, they hold participant data):
 ```bash
 mkdir -p -m 700 ~/vfc-backup && sudo tar czf - -C /var/lib/vfc . > ~/vfc-backup/files-$(date +%F_%H%M).tgz && sudo bash -c 'set -a; . /etc/vfc.env; pg_dump -Fc --no-owner "$DATABASE_URL"' > ~/vfc-backup/db-$(date +%F_%H%M).dump

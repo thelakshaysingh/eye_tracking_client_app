@@ -208,6 +208,59 @@ def test_a_bad_repeat_leaves_the_earlier_recording(client):
     assert (folder / "left_sm_1.csv").read_text() == good and [r["attempt"] for r in rows(client)] == [1]
 
 
+def model_rows(client):
+    """The model's file for console_test(): [[x, y], ...] as text."""
+    text = (client.tmp / "model_input/doctor1/P001/2026-12-19_10-00-00/left_sm_1.csv").read_text().splitlines()
+    assert text[0] == "x,y"
+    return [line.split(",") for line in text[1:]]
+
+
+def edit(text, row, **values):
+    """A recording with some values of one row (0 = the first) changed."""
+    lines = [line.split(",") for line in text.splitlines()]
+    for name, value in values.items():
+        lines[row + 1][lines[0].index(name)] = value
+    return "\n".join(",".join(line) for line in lines) + "\n"
+
+
+def test_the_model_gets_the_gaze_of_the_tested_eye_on_the_screen(client):
+    test_id, folder = console_test(client)
+    sent = edit(make_csv(rows=1200, bad_fraction=0.0), 500, gaze_dir_head_l_x="0.01892", gaze_dir_head_l_y="-0.031716",
+                gaze_dir_head_l_z="0.999318", gaze_dir_head_r_x="0.5")
+    assert post(client, sent, test_id).status_code == 200
+    made = model_rows(client)
+    assert len(made) == 1200 and all(len(r) == 2 and all(r) for r in made)
+    assert made[500] == ["2.2719", "-3.8085"]                               # 120 * x / z, 120 * y / z, of the left eye
+    assert (folder / "left_sm_1.csv").read_text() == sent                   # the recording itself is untouched
+
+
+def test_lost_gaze_and_missing_rows_keep_their_place_in_the_model_file(client):
+    test_id, _ = console_test(client)
+    lines = edit(edit(make_csv(rows=100, bad_fraction=0.0), 10, conf_l="0"), 60, gaze_dir_head_l_x="0", gaze_dir_head_l_y="0.1",
+                 gaze_dir_head_l_z="1").splitlines()
+    del lines[31:41]                                                        # rows 30-39 were never recorded
+    assert post(client, "\n".join(lines) + "\n", test_id).json()["samples"] == 90
+    made = model_rows(client)
+    assert len(made) == 100 and made[60] == ["0.0000", "12.0000"]
+    assert [k for k, r in enumerate(made) if r == ["", ""]] == [10, *range(30, 40)]
+
+
+def test_a_repeat_replaces_the_model_file_and_a_failure_never_costs_the_recording(client):
+    test_id, folder = console_test(client)
+    for n, count in ((1, 30), (2, 40)):
+        assert post(client, make_csv(rows=count), test_id, attempt=n).status_code == 200
+        assert len(model_rows(client)) == count
+    no_head_columns = make_csv(rows=50, extras=False)
+    assert post(client, no_head_columns, test_id, attempt=3).status_code == 200
+    assert (folder / "left_sm_1.csv").read_text() == no_head_columns
+    assert not list((client.tmp / "model_input").rglob("*.*"))              # not the file of attempt 2
+
+
+def test_recordings_without_a_participant_get_no_model_file(client):
+    assert post(client, make_csv(rows=20)).status_code == 200
+    assert not (client.tmp / "model_input").exists()
+
+
 def old_names(client, test_id, folder, names):
     """Recordings as the server saved them before: {attempt: file name}."""
     for n, name in names.items():

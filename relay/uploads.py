@@ -35,6 +35,9 @@ Where files go (doctor folders since 19 Dec 2026; file names by kind since 18 De
     Tests started before 2 Dec 2026 have no stored plan and keep the old names (<eye>_t<trial>.csv).
   - anything else (step 1 headset-made IDs such as test01-...): data/uploads/<testId>/t<NN>_a<attempt>.csv. These have
     no participant, so no account sees them on the website.
+  - for the model (29 Dec 2026): beside each new recording in data/doctors/, the tested eye's gaze on the screen, x and y
+    in cm, under the same folders and name in data/model_input/ (save_model_input):
+        data/model_input/<username>/<ID>/<YYYY-MM-DD_HH-MM-SS>/<left|right>_<sm|sa>_<N>.csv
 Every file is listed in the `trials` table of data/vfc.db (path relative to data/). Sending the same trial and
 attempt again replaces the earlier file, as the protocol says.
 Recordings are health data: keep data/ out of git (see .gitignore) and off public servers.
@@ -46,6 +49,7 @@ import gzip
 import hmac
 import io
 import json
+import math
 import os
 import re
 import secrets
@@ -66,6 +70,7 @@ from .protocol import file_label
 MAX_BODY_BYTES = 50 * 1024 * 1024        # what may arrive over the wire
 MAX_CSV_BYTES = 200 * 1024 * 1024        # what it may unpack to (stops a "zip bomb")
 VALID_CONFIDENCE = 0.5                   # a row is valid when max(conf_l, conf_r) >= 0.5 (protocol section 8)
+SCREEN_CM = 120                          # the plane the ball moves on, ahead of the eye (z in the trajectory files)
 
 # The first 27 columns, in this order, are the protocol. The Unity app adds 10 extra columns after them
 # (ball and gaze relative to the head); extra columns are accepted and kept.
@@ -551,6 +556,60 @@ def gaze_trace(text: bytes, eye: str) -> dict | None:
     return out
 
 
+# ---------------- the model's input (29 Dec 2026) ----------------
+def model_input(text: bytes, eye: str, rate: int) -> bytes:
+    """The gaze of the tested eye on the screen, for the model: a CSV with only x and y, in cm right/up of the point
+    straight ahead of that eye (the trajectory files' centimetres):  x = 120 * gx / gz,  y = 120 * gy / gz, where
+    (gx, gy, gz) is its gaze direction relative to the head. Row k is the gaze at k / rate seconds, so it pairs with row k
+    of a path at that rate (trajectories_60hz/). A moment without gaze, or that the headset didn't record, keeps its row
+    with x and y empty, so the rows after it stay in time. ValueError if the recording can't be used."""
+    rows = csv.DictReader(io.StringIO(text.decode("utf-8-sig"), newline=""))
+    side = "r" if eye == "right" else "l"
+    gx, gy, gz, conf = (f"gaze_dir_head_{side}_x", f"gaze_dir_head_{side}_y", f"gaze_dir_head_{side}_z", f"conf_{side}")
+    if not {gx, gy, gz} <= set(rows.fieldnames or []):
+        raise ValueError("it has no head-relative gaze columns")
+    if not rate:
+        raise ValueError("its rows a second are unknown")
+    points: dict[int, str] = {}
+    count = 0
+    for row in rows:
+        count += 1
+        k = round(float(row["t_ms"]) * rate / 1000)
+        points[k] = ","
+        try:
+            x, y, ahead = float(row[gx]), float(row[gy]), float(row[gz])
+            if float(row[conf]) >= VALID_CONFIDENCE and ahead > 0:
+                x, y = SCREEN_CM * x / ahead, SCREEN_CM * y / ahead
+                if math.isfinite(x) and math.isfinite(y):
+                    points[k] = f"{x:.4f},{y:.4f}"
+        except ValueError:
+            pass                                      # an unreadable gaze counts as no gaze
+    if not points or min(points) < 0 or max(points) > 10 * count + 1000:
+        raise ValueError("its times can't be right")
+    return "\n".join(["x,y", *(points.get(k, ",") for k in range(max(points) + 1))]).encode() + b"\n"
+
+
+def save_model_input(recording, text: bytes, eye: str | None, rate: int | None) -> None:
+    """Saves model_input() of a recording in data/doctors/ under the same folders and name in data/model_input/. It must
+    never cost a recording: if it fails, that is printed, and the file of an earlier attempt goes, as it no longer matches."""
+    doctors = storage.DATA_DIR / "doctors"
+    if eye not in ("left", "right") or not storage.inside(recording, doctors):
+        return
+    target = storage.DATA_DIR / "model_input" / recording.relative_to(doctors)
+    try:
+        made = model_input(text, eye, rate or 0)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        temporary = target.with_suffix(".tmp")
+        temporary.write_bytes(made)
+        temporary.replace(target)
+    except Exception as err:
+        print(f"[model input] not made for {recording.relative_to(storage.DATA_DIR)}: {err}", flush=True)
+        try:
+            target.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
 # ---------------- the routes ----------------
 def create_router() -> APIRouter:
     ensure_tables()
@@ -625,6 +684,7 @@ def create_router() -> APIRouter:
                  item.get("test"), item.get("kind"), item.get("trajectoryId"), rate))
             conn.commit()
         discard(list(earlier.values()), keep=dest)        # files with other names (_a2, from before)
+        save_model_input(dest, stored, item.get("eye") or {"right": "left", "left": "right"}.get(eye), rate)
         storage.log_event(test_id, "file received", {"trial": trial, "attempt": attempt_no, "file": dest.name,
                                                      "samples": samples, "validPercent": percent,
                                                      **({"replacedAttempt": max(earlier)} if earlier else {})},
