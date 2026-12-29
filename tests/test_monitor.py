@@ -129,6 +129,43 @@ def test_the_screen_with_nobody_there_and_without_a_server(client, ask):
     assert "The server is not answering" in text and "No answer on port 3000" in text and "journalctl" in text
 
 
+MACHINE = {"cpu": [.1, .2] * 75, "load": .12, "memory": [.5] * 150, "memoryFree": 450e6, "swap": .1, "swapFree": 9e8, "network": (1200, 3400), "up": 90000, "restart": False}
+
+
+def test_health_says_what_is_wrong_and_keeps_the_important_rows(client, ask):
+    d = ask().json()
+    d["disk"] = {"used": 30, "free": 70, "total": 100}
+    fine = {"site": {"ok": True, "ms": 40, "days": 61, "history": [40, 42]}, "services": {"vfc": "active"}, "machine": MACHINE}
+    text = draw(d, extra=fine)
+    for words in ("● All good", "CPU", "load 0.12", "Memory", "50%", "Swap", "Disk", "30%", "Network", "1 KB/s", "on for 1 d 1 h", "Recordings"):
+        assert words in text, (words, text)
+    assert "CPU, last 5 minutes" in draw(d, 160, 50, extra=fine)
+    text = draw(d, extra={**fine, "machine": {**MACHINE, "memory": [.97], "restart": True}, "services": {"vfc": "active", "caddy": "failed"}})
+    assert "● caddy failed, memory is nearly full, Ubuntu wants" in text
+    low = draw(d, 60, 24, extra=fine)
+    assert "All good" in low and "Memory" in low and "Swap" not in low
+
+
+def test_the_machine_is_read_on_linux_only(monkeypatch):
+    pytest.importorskip("rich")
+    monitor = importlib.import_module("tools.monitor")
+    said = {"/proc/stat": "cpu 100 0 100 800 0 0 0 0 0 0", "/proc/meminfo": "MemTotal: 1000 kB\nMemAvailable: 400 kB\nSwapTotal: 1000 kB\nSwapFree: 900 kB",
+            "/proc/net/dev": "a\nb\n lo: 9 0 0 0 0 0 0 0 9 0\n eth0: 1000 0 0 0 0 0 0 0 500 0", "/proc/loadavg": "0.25 0 0 1/1 1", "/proc/uptime": "100.0 1"}
+    monkeypatch.setattr(monitor, "lines_of", lambda path: said[path].splitlines())
+    reader = monitor.Reader(3000, None, "127.0.0.1")
+    reader.read_machine()
+    assert "cpu" not in reader.machine and round(reader.machine["memory"][-1], 3) == .6 and round(reader.machine["swap"], 3) == .1
+    said["/proc/stat"] = "cpu 150 0 100 850 0 0 0 0 0 0"
+    said["/proc/net/dev"] = said["/proc/net/dev"].replace("1000", "3000")
+    reader.read_machine()
+    assert reader.machine["cpu"] == [.5] and reader.machine["network"][0] > 0 and reader.machine["network"][1] == 0
+    def missing(path):
+        raise FileNotFoundError(path)
+    monkeypatch.setattr(monitor, "lines_of", missing)
+    reader.read_machine()
+    assert reader.machine == {}
+
+
 def test_keys():
     pytest.importorskip("rich")
     monitor = importlib.import_module("tools.monitor")

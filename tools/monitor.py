@@ -39,6 +39,8 @@ TEST_SECONDS = 20
 POOR_GAZE = 80
 SITE_EVERY_S = 15
 SERVICES_EVERY_S = 5
+MACHINE_EVERY_S = 2
+HISTORY = 150                   # readings of the machine that are kept: 5 minutes
 SPARK = "▁▂▃▄▅▆▇█"
 
 # What a request is, in words: first match wins.
@@ -102,6 +104,11 @@ def size(count: float) -> str:
             return f"{count:.0f} {unit}" if unit != "GB" or count >= 10 else f"{count:.1f} {unit}"
         count /= 1000
     return f"{count:.1f} TB"
+
+
+def lines_of(path: str) -> list[str]:
+    with open(path) as f:
+        return f.read().splitlines()
 
 
 def battery(level: float | None, width: int = 6) -> list:
@@ -224,16 +231,14 @@ def sessions_panel(d: dict, width: int, height: int) -> Panel:
 
 
 # ---------------- traffic, health, recordings, activity ----------------
-def traffic_graph(minutes: list[int], width: int, height: int) -> list[Text]:
-    """The last hour as a filled graph of dots (braille: 2 x 4 dots in each letter)."""
-    top = next(n for n in (10, 20, 30, 60, 100, 200, 300, 600, 1000, 2000, 5000, 10**4, 10**5, 10**9) if n >= max(minutes, default=0))
+def dot_graph(numbers: list[float], top: float, width: int, height: int, began: str, unit: str = "") -> list[Text]:
+    """Numbers over time as a filled graph of dots (braille: 2 x 4 dots in each letter), newest on the right."""
     wide, columns = width - 6, (width - 6) * 2
-    values = [minutes[min(len(minutes) - 1, i * len(minutes) // columns)] / top * height * 4 for i in range(columns)] if minutes else [0] * columns
+    values = [numbers[min(len(numbers) - 1, i * len(numbers) // columns)] / top * height * 4 for i in range(columns)] if numbers else [0] * columns
     lines = []
     for y in range(height):
-        label = top if y == 0 else top // 2 if y == height // 2 and height > 3 else 0 if y == height - 1 else ""
-        part, level = [(f"{label:>5} ", DIM)], (height - y) / height
-        letters = ""
+        label = f"{top:g}{unit}" if y == 0 else f"{top / 2:g}{unit}" if y == height // 2 and height > 3 else f"0{unit}" if y == height - 1 else ""
+        level, letters = (height - y) / height, ""
         for x in range(wide):
             dots = 0
             for side, bits in ((0, (1, 2, 4, 64)), (1, (8, 16, 32, 128))):
@@ -241,8 +246,13 @@ def traffic_graph(minutes: list[int], width: int, height: int) -> list[Text]:
                     if values[x * 2 + side] > (height - 1 - y) * 4 + (3 - k):
                         dots |= bit
             letters += chr(0x2800 + dots) if dots else " "
-        lines.append(t(*part, (letters, RED if level > .85 else AMBER if level > .6 else GREEN)))
-    return lines + [t(("      1 hour ago" + "now".rjust(max(4, wide - 10)), DIM))]
+        lines.append(t((f"{label:>5} ", DIM), (letters, RED if level > .85 else AMBER if level > .6 else GREEN)))
+    return lines + [t((f"      {began}" + "now".rjust(max(4, wide - len(began))), DIM))]
+
+
+def traffic_graph(minutes: list[int], width: int, height: int) -> list[Text]:
+    top = next(n for n in (10, 20, 30, 60, 100, 200, 300, 600, 1000, 2000, 5000, 10**4, 10**5, 10**9) if n >= max(minutes, default=0))
+    return dot_graph(minutes, top, width, height, "1 hour ago")
 
 
 def traffic_panel(d: dict, width: int, height: int) -> Panel:
@@ -258,34 +268,102 @@ def traffic_panel(d: dict, width: int, height: int) -> Panel:
     return panel(Group(*graph, *([Text()] if graph else []), table), "Website traffic, requests a minute", GREEN)
 
 
-def health_panel(d: dict | None, extra: dict, width: int, short: bool = False) -> Panel:
-    site, services, table = extra.get("site") or {}, extra.get("services") or {}, grid(10, None)
-    def row(name, *parts): table.add_row(Text(name, DIM), t(*parts))
+def spark(numbers: list[float], top: float, width: int) -> str:
+    return "".join(SPARK[min(7, int(n / (top or 1) * 7.99))] for n in numbers[-max(0, width):]) if width >= 5 else ""
+
+
+def tone(part: float, warn: float, bad: float) -> str:
+    return RED if part >= bad else AMBER if part >= warn else GREEN
+
+
+def problems(d: dict | None, extra: dict) -> list[tuple[str, str]]:
+    """What needs a look, worst first: (words, colour)."""
+    out, site, m = [], extra.get("site") or {}, extra.get("machine") or {}
+    if not d:
+        out.append(("the server is not answering", RED))
+    out += [(f"{name} {state}", RED) for name, state in (extra.get("services") or {}).items() if state != "active"]
+    if site and not site["ok"]:
+        out.append(("the website is not answering", RED))
+    if site.get("days") is not None and site["days"] <= 14:
+        out.append((f"certificate ends in {site['days']} days", RED if site["days"] <= 3 else AMBER))
+    disk = m.get("disk") or (d or {}).get("disk")
+    if disk and disk["used"] / disk["total"] > .75:
+        out.append(("disk is filling up", tone(disk["used"] / disk["total"], .75, .9)))
+    if m.get("memory") and m["memory"][-1] >= .85:
+        out.append(("memory is nearly full", tone(m["memory"][-1], .85, .95)))
+    if len(m.get("cpu") or []) >= 15 and min(m["cpu"][-15:]) > .9:
+        out.append(("CPU is busy", AMBER))
+    if d and d["databaseMs"] > 500:
+        out.append(("the database is slow", AMBER))
+    if d and d["errors"]:
+        out.append((f"{d['errors']} server error{'s' if d['errors'] > 1 else ''} in 24 h", AMBER))
+    if m.get("restart"):
+        out.append(("Ubuntu wants a restart", AMBER))
+    return sorted(out, key=lambda p: p[1] != RED)
+
+
+def health_panel(d: dict | None, extra: dict, width: int, height: int = 30) -> Panel:
+    """The verdict, then a row for everything that is known. A low panel leaves out the least important rows (highest
+    number); a high one gets empty lines and a graph of the CPU."""
+    site, m, inner, room = extra.get("site") or {}, extra.get("machine") or {}, width - 4, height - 2
+    rows: list[tuple[int, int, str, Text]] = []       # (importance, group, name, value)
+    def row(rank, group, name, *parts): rows.append((rank, group, name, t(*parts)))
+    after = inner - 12                                # room right of the names
     if extra.get("site_name"):
         if not site:
-            row("Website", dot(None), "checking")
+            row(1, 0, "Website", dot(None), "checking")
         elif site["ok"]:
-            most = max(site["history"]) or 1
-            row("Website", dot(True), ("up", GREEN), f"  {site['ms']} ms  ", ("".join(SPARK[min(7, int(v / most * 7.99))] for v in site["history"][-max(5, width - 36):]), BLUE))
+            row(1, 0, "Website", dot(True), ("up", GREEN), f"  {site['ms']:>4} ms  ", (spark(site["history"], max(site["history"]), min(30, after - 15)), BLUE))
         else:
-            row("Website", dot(False), ("not answering ", RED), site["error"])
-    if services:
-        bad = [f"{name} {state}" for name, state in services.items() if state != "active"]
-        if bad:
-            row("Services", dot(False), (", ".join(bad), RED))
-    if not d:
-        row("Server", dot(False), ("not answering on this machine", RED))
-        return panel(table, "Health", RED)
-    row("Server", dot(True), ("up", GREEN), f"  {span(d['upSeconds'])}" + (f", {d['memoryMb']} MB memory" if d["memoryMb"] else ""))
-    row("Database", dot(True), ("up", GREEN), f"  {d['databaseMs']:g} ms")
+            row(1, 0, "Website", dot(False), ("not answering ", RED), site["error"])
+    bad = [f"{name} {state}" for name, state in (extra.get("services") or {}).items() if state != "active"]
+    if bad:
+        row(1, 0, "Services", dot(False), (", ".join(bad), RED))
+    if d:
+        row(1, 0, "Server", dot(True), ("up", GREEN), f"  {span(d['upSeconds'])}" + (f", uses {d['memoryMb']} MB" if d["memoryMb"] else ""))
+        row(2, 0, "Database", dot(d["databaseMs"] <= 500), ("up", GREEN), f"  {d['databaseMs']:>4.4g} ms")
+    else:
+        row(1, 0, "Server", dot(False), ("not answering on this machine", RED))
     if site.get("days") is not None:
-        row("HTTPS", (("● ", GREEN if site["days"] > 14 else AMBER if site["days"] > 3 else RED)), f"{site['days']} days left")
-    row("Errors", ("● ", AMBER if d["errors"] else GREEN), (str(d["errors"]), AMBER if d["errors"] else PLAIN), " in the last 24 h")
-    if not short:
-        used = d["disk"]["used"] / d["disk"]["total"]
-        row("Disk", *bar(used, 18 if width > 50 else 8, RED if used > .9 else AMBER if used > .75 else GREEN), f" {used:.0%}, {size(d['disk']['free'])} free")
-        row("Recordings", f"{d['files']} files, {size(d['bytes'])}")
-    return panel(table, "Health", BLUE)
+        row(5, 0, "HTTPS", ("● ", RED if site["days"] <= 3 else AMBER if site["days"] <= 14 else GREEN), f"{site['days']} days left")
+    if d:
+        row(4, 0, "Errors", ("● ", AMBER if d["errors"] else GREEN), (str(d["errors"]), AMBER if d["errors"] else PLAIN), " in the last 24 h")
+
+    long = 18 if after >= 40 else 8
+    def meter(part, warn, bad_at, words, past=()):
+        free = after - long - 5 - 13 - 4
+        return [*bar(part, long, tone(part, warn, bad_at)), f" {part:>4.0%}", (f"  {words:<13}", DIM), "  ", (spark(list(past), 1, min(20, free)), BLUE)]
+    if m.get("cpu"):
+        row(3, 1, "CPU", *meter(m["cpu"][-1], .7, .9, f"load {m['load']:.2f}", m["cpu"]))
+    if m.get("memory"):
+        row(2, 1, "Memory", *meter(m["memory"][-1], .85, .95, f"{size(m['memoryFree'])} free", m["memory"]))
+    if m.get("swap") is not None:
+        row(8, 1, "Swap", *meter(m["swap"], .5, .8, f"{size(m['swapFree'])} free"))
+    disk = m.get("disk") or (d or {}).get("disk")
+    if disk:
+        row(3, 1, "Disk", *meter(disk["used"] / disk["total"], .75, .9, f"{size(disk['free'])} free"))
+    if m.get("network"):
+        row(7, 1, "Network", ("↓ ", BLUE), f"{size(m['network'][0]) + '/s':<10}", ("↑ ", BLUE), f"{size(m['network'][1])}/s")
+    if m.get("up"):
+        row(9, 1, "Machine", f"on for {span(m['up'])}")
+    if d:
+        row(6, 2, "Recordings", f"{d['files']} files, {size(d['bytes'])}")
+
+    wrong = problems(d, extra)
+    verdict = t(("● All good", f"bold {GREEN}")) if not wrong else t(*(part for n, (words, color) in enumerate(wrong) for part in ((", " if n else "● ", color), (words, f"bold {color}"))))
+    keep = sorted(sorted(rows, key=lambda r: r[0])[:max(0, room - 1)], key=rows.index)
+    spare, lines, group = room - 1 - len(keep), [verdict], None
+    gaps = spare >= 1 + len({r[1] for r in keep}) - 1
+    for _, now, name, value in keep:
+        if gaps and now != group and (group is None or now == 1):
+            lines.append(Text())
+        group = now
+        lines.append(t((f"{name:<12}", DIM), value))
+    left = room - len(lines)
+    if left >= 6 and m.get("cpu"):
+        lines += [Text(), t(("CPU, last 5 minutes", DIM)), *dot_graph([c * 100 for c in ([0.0] * HISTORY + m["cpu"])[-HISTORY:]], 100, inner, min(8, left - 3), "5 min ago", "%")]
+    color = BLUE if not wrong else wrong[0][1]
+    return panel(Group(*lines[:room]), "Health", color)
 
 
 def recordings_panel(d: dict, rows: int) -> Panel:
@@ -361,7 +439,7 @@ def screen(d: dict | None, extra: dict, view: dict, width: int, height: int) -> 
     page = Layout()
     room = height - 2
     if not d:
-        body = Layout(Group(health_panel(None, extra, width), Text(), t("  ", (extra.get("error") or "Waiting for the server", PLAIN)),
+        body = Layout(Group(health_panel(None, extra, width, max(5, min(14, room - 3))), Text(), t("  ", (extra.get("error") or "Waiting for the server", PLAIN)),
                             t(("  Its last messages:  ", DIM), "sudo journalctl -u vfc -n 50 --no-pager")))
     elif view["page"] == "requests":
         body = Layout(panel(requests_table(d, view, room - 2, width), "Requests with an error" if view["errors"] else "Every request, newest first", GREEN))
@@ -371,20 +449,23 @@ def screen(d: dict | None, extra: dict, view: dict, width: int, height: int) -> 
         body = Layout(panel(Group(*lines[view["scroll"]:view["scroll"] + room - 2]), "Full log, newest first", DIM))
     else:
         body = Layout()
-        if width >= 105 and height >= 28:
-            top, middle = min(15, room - 9 - 5), 9
-            last = room - top - middle
-            half = width // 2
-            rows = [Layout(size=top), Layout(size=middle), Layout(panel(Group(*activity_lines(d)[:last - 2]), "Activity", DIM), size=last)]
-            rows[0].split_row(Layout(sessions_panel(d, half, top)), Layout(traffic_panel(d, width - half, top)))
-            rows[1].split_row(Layout(health_panel(d, extra, half)), Layout(recordings_panel(d, middle - 2)))
+        if width >= 105 and height >= 28:            # sessions | traffic, and under them health | recordings, activity
+            top = min(15, room - 9 - 5)
+            lower, half = room - top, width // 2
+            latest = min(2 + 1 + max(1, len(d["recordings"])), 9 + max(0, lower - 17) // 2)
+            rows = [Layout(size=top), Layout(size=lower)]
+            rows[0].split_row(Layout(sessions_panel(d, half, top), size=half), Layout(traffic_panel(d, width - half, top)))
+            right = Layout()
+            right.split_column(Layout(recordings_panel(d, latest - 2), size=latest),
+                               Layout(panel(Group(*activity_lines(d)[:lower - latest - 2]), "Activity", DIM)))
+            rows[1].split_row(Layout(health_panel(d, extra, half, lower), size=half), right)
         else:                                        # a small window or a phone: one column, the most useful parts first
             need = 6 if len(d["sessions"]) == 1 else 2 + max(4, 4 * len(d["sessions"]))
             first = max(4, min(need, room - 5))
-            health = 8 if room - first >= 12 else 0
+            health = 9 if room - first >= 14 else 7 if room - first >= 11 else 0
             rows = [Layout(sessions_panel(d, width, first), size=first)]
             if health:
-                rows.append(Layout(health_panel(d, extra, width, short=True), size=health))
+                rows.append(Layout(health_panel(d, extra, width, health), size=health))
             left = room - first - health
             if left >= 3:
                 rows.append(Layout(panel(Group(*activity_lines(d)[:left - 2]), "Activity", DIM), size=left))
@@ -405,6 +486,8 @@ class Reader:
         self.site: dict | None = None
         self.services: dict = {}
         self.history: list[int] = []
+        self.machine: dict = {}
+        self._before: tuple | None = None
 
     def read_server(self) -> None:
         link = http.client.HTTPConnection("127.0.0.1", self.port, timeout=4)
@@ -448,6 +531,30 @@ class Reader:
         except (OSError, subprocess.SubprocessError):
             self.services = {}
 
+    def read_machine(self) -> None:
+        """This computer itself, from /proc (Linux only; elsewhere these rows are left out). Any user may read it."""
+        try:
+            cpu = [int(n) for n in lines_of("/proc/stat")[0].split()[1:9]]
+            memory = {k: int(v.split()[0]) * 1024 for k, v in (line.split(":") for line in lines_of("/proc/meminfo"))}
+            cards = [line.split(":")[1].split() for line in lines_of("/proc/net/dev")[2:] if line.split(":")[0].strip() != "lo"]
+            load, up = float(lines_of("/proc/loadavg")[0].split()[0]), float(lines_of("/proc/uptime")[0].split()[0])
+        except (OSError, ValueError, IndexError):
+            self.machine = {}
+            return
+        total, idle, at = sum(cpu), cpu[3] + cpu[4], time.monotonic()
+        came, went = sum(int(c[0]) for c in cards), sum(int(c[8]) for c in cards)
+        before, self._before = self._before, (total, idle, at, came, went)
+        new = {**self.machine, "load": load, "up": up, "memoryFree": memory["MemAvailable"], "restart": os.path.exists("/var/run/reboot-required"),
+               "memory": (self.machine.get("memory", []) + [1 - memory["MemAvailable"] / memory["MemTotal"]])[-HISTORY:]}
+        if memory.get("SwapTotal"):
+            new.update(swap=1 - memory["SwapFree"] / memory["SwapTotal"], swapFree=memory["SwapFree"])
+        if before and total > before[0]:
+            busy = 1 - (idle - before[1]) / (total - before[0])
+            new["cpu"] = (self.machine.get("cpu", []) + [min(1, max(0, busy))])[-HISTORY:]
+            seconds = max(.1, at - before[2])
+            new["network"] = (max(0, came - before[3]) / seconds, max(0, went - before[4]) / seconds)
+        self.machine = new
+
     def start(self) -> None:
         def loop(read, every):
             while True:
@@ -456,7 +563,7 @@ class Reader:
                 except Exception as err:             # one bad answer must not end the loop
                     self.error = f"{type(err).__name__}: {err}"
                 time.sleep(every)
-        jobs = [(self.read_server, 1)]
+        jobs = [(self.read_server, 1), (self.read_machine, MACHINE_EVERY_S)]
         if self.site_name:
             jobs.append((self.read_site, SITE_EVERY_S))
         if shutil.which("systemctl"):
@@ -468,7 +575,7 @@ class Reader:
         """(the server's answer, the rest). An answer that is over a minute old is no longer shown."""
         old = time.monotonic() - self.answered if self.data else 0
         data = self.data if old < 60 else None
-        return data, {"site_name": self.site_name, "site": self.site, "services": self.services, "error": self.error,
+        return data, {"site_name": self.site_name, "site": self.site, "services": self.services, "machine": self.machine, "error": self.error,
                       "stale": old if data and old > 6 else None}
 
 
@@ -514,6 +621,9 @@ def main() -> None:
     console = Console()
     if given.once or not (sys.stdin.isatty() and sys.stdout.isatty()):
         reader.read_server()
+        reader.read_machine()
+        time.sleep(.5)
+        reader.read_machine()
         if given.site:
             reader.read_site()
         if shutil.which("systemctl"):
