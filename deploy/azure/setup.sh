@@ -45,6 +45,14 @@ if grep -q CHANGE-ME /etc/vfc.env; then
   echo "!! /etc/vfc.env still has CHANGE-ME values. Fill them in (sudo nano /etc/vfc.env) and run again."; exit 1
 fi
 
+echo "== the monitor command"
+cat > /usr/local/bin/monitor <<END
+#!/bin/sh
+# Made by deploy/azure/setup.sh: the live status of the VFC server. q quits.
+exec /opt/vfc/.venv/bin/python /opt/vfc/tools/monitor.py --site "$DOMAIN" "\$@"
+END
+chmod 755 /usr/local/bin/monitor
+
 echo "== server and HTTPS"
 cp /opt/vfc/deploy/azure/vfc.service /etc/systemd/system/vfc.service
 sed "s/VFC_DOMAIN/$DOMAINS/" /opt/vfc/deploy/azure/Caddyfile > /etc/caddy/Caddyfile
@@ -55,4 +63,4 @@ sleep 3
 systemctl --no-pager --lines=5 status vfc || true
 echo
 echo "Done. Open https://$DOMAIN (the certificate can take a minute the first time)."
-echo "Logs: journalctl -u vfc -f      Health: curl -s https://$DOMAIN/api/health"
+echo "Live status: monitor      Logs: journalctl -u vfc -f      Health: curl -s https://$DOMAIN/api/health"

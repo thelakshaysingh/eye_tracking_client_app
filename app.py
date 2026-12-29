@@ -15,6 +15,7 @@ from relay import vfc
 from relay.control import create_router as create_control_router
 from relay.hub import HeadsetHub
 from relay.uploads import create_router, progress_by_session, session_record, to_fill_by_participant
+from relay.watch import CountRequests, Watch, create_router as create_watch_router
 
 HERE = Path(__file__).resolve().parent
 app = FastAPI()
@@ -175,6 +176,12 @@ app.include_router(create_router())
 
 # ---------------- The visual field chart (relay/vfc.py) ----------------
 app.include_router(vfc.create_router())
+
+# ---------------- The `monitor` command on the server (relay/watch.py, tools/monitor.py) ----------------
+watch = Watch()
+hub.say = watch.say
+app.include_router(create_watch_router(watch, hub))
+app.add_middleware(CountRequests, watch=watch)
 
 
 # Static assets (on Cloudflare the asset CDN serves them and this folder isn't bundled)

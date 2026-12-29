@@ -631,6 +631,7 @@ def create_router() -> APIRouter:
     async def upload_trial(test_id: str, n: str, request: Request, attempt: str = "1"):
         try:
             paired_device = check_token(request)
+            request.state.who = f"headset:{paired_device}" if paired_device else None      # for the server's `monitor`
             if not TEST_ID.fullmatch(test_id):
                 raise UploadError(400, "invalid_message", "testId: letters, numbers, . _ - only, up to 80")
             if paired_device is not None:

@@ -202,6 +202,7 @@ def require_user(request: Request) -> dict:
                             if was_replaced(token) else "Sign in first")
     if user["must_change"]:
         raise HTTPException(403, "Choose your own password first")
+    request.state.who = user["username"]             # for the server's `monitor` (relay/watch.py)
     return user
 
 
@@ -296,6 +297,7 @@ def create_router() -> APIRouter:
             return JSONResponse({"openElsewhere": True, "quietSeconds": int(quiet),
                                  "detail": "This account is signed in on another computer"}, status_code=409)
         token = start_signin(username, client)
+        request.state.who = username
         note("Sign-in", "Signed in, and signed out another computer" if elsewhere and quiet < QUIET_S else "Signed in", by=username)
         response.set_cookie(name, token, httponly=True, samesite="lax", max_age=LOGIN_HOURS * 3600,
                             secure=request.url.scheme == "https")
@@ -314,6 +316,7 @@ def create_router() -> APIRouter:
         user = signed_in(session_token(request))
         if not user:
             require_user(request)                  # the 401, with its reason
+        request.state.who = user["username"]
         return me_of(user)
 
     @router.post("/api/me/password")

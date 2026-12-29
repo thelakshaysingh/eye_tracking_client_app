@@ -83,6 +83,7 @@ class Seen:
     battery: Optional[float] = None
     state: Optional[dict[str, Any]] = None
     state_at: Optional[int] = None
+    since: Optional[int] = None         # when it began what it does now (this test, this attempt)
 
 
 @dataclass
@@ -130,6 +131,7 @@ class HeadsetHub:
         self.live: dict[str, Connection] = {}
         self.seen: dict[str, Seen] = {}
         self.runs: dict[str, Run] = {}
+        self.say: Callable[..., None] = lambda *_: None                # tells the server's `monitor` (relay/watch.py)
         self._replies: dict[str, asyncio.Future] = {}                  # command id -> future(message)
         self._state_waits: list[tuple[str, Callable[[dict], bool], asyncio.Future]] = []
 
@@ -181,6 +183,7 @@ class HeadsetHub:
             await conn.send(p.make("session.paired", {}, conn.session_id))
             await self.send_info(conn.device_id)
             log.info("headset %s reconnected (%s)", conn.device_id, record["name"])
+            self.say("headset connected", record["name"], "good")
         else:
             if hello.deviceToken:
                 await conn.send(p.make_error(p.ErrorCode.NOT_PAIRED, "This headset's token is no longer valid; pair it again", envelope.id))
@@ -203,7 +206,10 @@ class HeadsetHub:
         if type_ == "device.hello":                    # a repeat hello: just refresh the battery
             seen.battery = payload.battery
         elif type_ == "state":
-            seen.state, seen.state_at, seen.battery = payload.model_dump(), now_ms(), payload.battery
+            old, new = seen.state or {}, payload.model_dump()
+            if any(old.get(k) != new.get(k) for k in ("status", "testId", "trial", "attempt")):
+                seen.since = now_ms()
+            seen.state, seen.state_at, seen.battery = new, now_ms(), payload.battery
             if conn.paired:
                 self._state_changed(conn.device_id, seen.state)
         elif type_ in ("ack", "error"):
@@ -235,6 +241,7 @@ class HeadsetHub:
             self.codes.revoke(conn.device_id)
             if conn.paired:
                 self.store.note_seen(conn.device_id)
+                self.say("headset disconnected", (self.store.get(conn.device_id) or {}).get("name", "Headset"), "warn")
             log.info("headset %s disconnected", conn.device_id)
 
     # ------------------------------------------------------------------
@@ -319,6 +326,7 @@ class HeadsetHub:
         await conn.send(p.make("session.paired", {"deviceToken": token}, record["session_id"]))
         await self.send_info(device_id)
         log.info("headset %s paired as %r", device_id, record["name"])
+        self.say("headset paired", record["name"], "good")
         return device_id
 
     async def unpair(self, device_id: str) -> bool:

@@ -10,6 +10,8 @@ User=vfc
 Group=vfc
 WorkingDirectory=/opt/vfc
 EnvironmentFile=/etc/vfc.env
+# Lets the `monitor` command on this VM read the live status (relay/watch.py). The website never answers it.
+Environment=VFC_MONITOR=1
 ExecStart=/opt/vfc/.venv/bin/uvicorn app:app --host 127.0.0.1 --port 3000 --proxy-headers --forwarded-allow-ips 127.0.0.1
 Restart=always
 RestartSec=3

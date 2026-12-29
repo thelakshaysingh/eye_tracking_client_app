@@ -2,5 +2,6 @@
 # setup.sh writes your address in place of VFC_DOMAIN.
 VFC_DOMAIN {
 	encode gzip
+	respond /api/monitor* 404
 	reverse_proxy 127.0.0.1:3000
 }

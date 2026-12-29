@@ -174,6 +174,7 @@ Pair it from the website as before.
 
 - **New code:** push it to `main`, then on the VM, with no session open,
   `cd ~/vfc && git pull && sudo bash deploy/azure/setup.sh <address>` (it reinstalls and restarts).
+- **Live status:** `monitor` (sessions, traffic, health, recordings, activity; `r` lists every request with its IP address, `q` quits). View only.
 - **Logs:** `journalctl -u vfc -f` (server), `journalctl -u caddy -f` (HTTPS).
 - **Change the admin's sign-in:** edit `/etc/vfc.env`, then `sudo systemctl restart vfc`. An earlier admin account is disabled.
 - **Doctors:** the admin makes their accounts at `/admin`. Participants from before accounts go to `VFC_OLD_DATA_DOCTOR`
