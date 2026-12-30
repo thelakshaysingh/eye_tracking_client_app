@@ -9,7 +9,8 @@
 
 import { $, api, esc, fileLabel, testWords } from "./core.js";
 
-const SECONDS = 20, RANGE = 75;      // how long a path lasts; cm shown each side of straight ahead
+const SECONDS = 20;                  // how long a path lasts
+export const RANGE = 75;             // cm shown each side of straight ahead
 let shown = "";            // what the panel shows now: the session and its recorded files
 let asked = "";            // the last session + attempts looked up
 let retries = 0;           // a test can finish a moment before its file arrives: look again a few times
@@ -172,7 +173,7 @@ function large(ball, gaze, axis) {
   const grid = [-50, 0, 50].map((v) => `<path class="${v ? "rule" : "zero"}" d="M${left} ${Y(v)}H${W - right}"/><text x="${left - 8}" y="${Y(v) + 4}" text-anchor="end">${v < 0 ? "−" : ""}${Math.abs(v)}</text>`).join("");
   let ticks = "";
   for (let s = 0; s <= end + 0.1; s += 5) ticks += `<text x="${X(Math.min(end, s))}" y="${H - 6}" text-anchor="${s ? (s + 5 > end + 0.1 ? "end" : "middle") : "start"}">${s} s</text>`;
-  return `<h3>${axis} (cm)</h3><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${axis} in centimetres over time: the ball and the recorded gaze">${grid}${ticks}`
+  return `<h3>${axis} (cm)</h3><svg viewBox="0 0 ${W} ${H}" data-left="${left}" data-end="${end}" role="img" aria-label="${axis} in centimetres over time: the ball and the recorded gaze">${grid}${ticks}`
     + `<svg x="${left}" y="${top}" width="${W - left - right}" height="${H - top - bottom}" viewBox="${left} ${top} ${W - left - right} ${H - top - bottom}">${lines(ball, gaze, axis, X, Y)}</svg></svg>`;
 }
 

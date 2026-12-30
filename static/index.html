@@ -21,6 +21,8 @@
 <link rel="stylesheet" href="/static/style.css">
 <!-- The phone layout: loaded rules apply only up to 680 px wide, so computers never use them -->
 <link rel="stylesheet" href="/static/phone.css" media="(max-width: 680px)">
+<!-- The look of the doctor's pages (30 Dec 2026); the admin page doesn't load it -->
+<link rel="stylesheet" href="/static/theme.css">
 <!-- Added to a phone's home screen, the site opens like an app (19 Dec 2026) -->
 <link rel="manifest" href="/static/manifest.json">
 <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
@@ -50,12 +52,14 @@
 </svg>
 <a class="skip-link" href="#main" id="skip">Skip to content</a>
 
+<div class="glow" aria-hidden="true"><i></i><i></i></div>
 <div class="page">
 <div class="frame">
 
 <!-- ============ SIDEBAR (every screen after sign-in; counts and open sessions: main.js checkLive) ============ -->
 <nav class="sidebar" id="sidebar" aria-label="Main" hidden>
   <a class="brand" href="#/" translate="no"><svg width="38" height="38" viewBox="0 0 40 40" aria-hidden="true"><path class="mark" d="M20 2 L35 10.5 V29.5 L20 38 L5 29.5 V10.5 Z"/><circle class="hole" cx="20" cy="20" r="9"/><circle class="mark" cx="20" cy="20" r="4"/></svg>VFC Analyser</a>
+  <button class="nav-item" type="button" id="menuBtn"><svg width="20" height="20" aria-hidden="true"><use href="#i-search"/></svg>Search<kbd id="menuKey">⌘ K</kbd></button>
   <a class="nav-item" href="#/" data-nav="home"><svg width="22" height="22" aria-hidden="true"><use href="#i-home"/></svg>Dashboard</a>
   <a class="nav-item" href="#/participants" data-nav="participants"><svg width="22" height="22" aria-hidden="true"><use href="#i-person"/></svg>Participants</a>
   <a class="nav-item" href="#/sessions" data-nav="sessions"><svg width="22" height="22" aria-hidden="true"><use href="#i-pulse"/></svg>Sessions</a>
@@ -67,11 +71,12 @@
     <button class="nav-item" type="button" id="themeBtn"><svg width="22" height="22" aria-hidden="true"><use id="themeIcon" href="#i-moon"/></svg><span id="themeLabel">Dark mode</span></button>
     <button class="nav-item" type="button" id="signOut" aria-label="Sign out"><svg width="22" height="22" aria-hidden="true"><use href="#i-out"/></svg>Sign out</button>
   </div>
+  <div id="navMark" aria-hidden="true"></div>
 </nav>
 
 <main class="main" id="main" tabindex="-1">
 <!-- ============ PHONE ONLY (phone.css, js/phone.js): the top row; the tabs and the account sheet are at the end ============ -->
-<header class="m-top" id="mTop" hidden><a class="brand" href="#/" translate="no"><svg width="30" height="30" viewBox="0 0 40 40" aria-hidden="true"><path class="mark" d="M20 2 L35 10.5 V29.5 L20 38 L5 29.5 V10.5 Z"/><circle class="hole" cx="20" cy="20" r="9"/><circle class="mark" cx="20" cy="20" r="4"/></svg>VFC Analyser</a><button class="icon-btn" type="button" id="accountBtn" aria-label="Account: theme, password, sign out"><svg width="20" height="20" aria-hidden="true"><use href="#i-person"/></svg></button></header>
+<header class="m-top" id="mTop" hidden><a class="brand" href="#/" translate="no"><svg width="30" height="30" viewBox="0 0 40 40" aria-hidden="true"><path class="mark" d="M20 2 L35 10.5 V29.5 L20 38 L5 29.5 V10.5 Z"/><circle class="hole" cx="20" cy="20" r="9"/><circle class="mark" cx="20" cy="20" r="4"/></svg>VFC Analyser</a><button class="icon-btn" type="button" id="mSearch" aria-label="Search people, sessions and actions"><svg width="20" height="20" aria-hidden="true"><use href="#i-search"/></svg></button><button class="icon-btn" type="button" id="accountBtn" aria-label="Account: theme, password, sign out"><svg width="20" height="20" aria-hidden="true"><use href="#i-person"/></svg></button></header>
 
 
 <!-- ============ SESSION RUNNING banner (every screen except that session's own; main.js checkLive) ============ -->
@@ -86,13 +91,12 @@
 <!-- ============ SIGN IN ============ -->
 <section data-screen="signin" class="signin" hidden>
   <form class="card" id="signinForm" novalidate>
-    <div class="brand" style="padding: 0" translate="no"><svg width="38" height="38" viewBox="0 0 40 40" aria-hidden="true"><path class="mark" d="M20 2 L35 10.5 V29.5 L20 38 L5 29.5 V10.5 Z"/><circle class="hole" cx="20" cy="20" r="9"/><circle class="mark" cx="20" cy="20" r="4"/></svg>VFC Analyser</div>
-    <div><h1 class="headline" style="font-size: 40px">Sign in</h1><p class="sub" style="font-size: 15px">Run visual field tests on a paired Quest headset.</p></div>
-    <label class="field">Username<input class="input" id="user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
-    <label class="field">Password<input class="input" id="pass" name="password" type="password" autocomplete="current-password" required></label>
+    <div class="brand" translate="no"><svg width="38" height="38" viewBox="0 0 40 40" aria-hidden="true"><path class="mark" d="M20 2 L35 10.5 V29.5 L20 38 L5 29.5 V10.5 Z"/><circle class="hole" cx="20" cy="20" r="9"/><circle class="mark" cx="20" cy="20" r="4"/></svg></div>
+    <div><h1 class="headline">Welcome to VFC Analyser</h1><p class="sub" style="font-size: 15px">Sign in to run and review visual field tests.</p></div>
+    <input class="input" id="user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required placeholder="Username" aria-label="Username">
+    <span class="go-box"><input class="input" id="pass" name="password" type="password" placeholder="Password" autocomplete="current-password" required aria-label="Password"><button class="go-btn" id="signinBtn" type="submit" aria-label="Sign in"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></span>
     <p class="alert" id="signinError" role="alert" hidden></p>
-    <button class="btn primary lg" id="signinBtn" type="submit">Sign in</button>
-    <p class="note small" style="text-align: center">No account yet? The admin creates one for you.</p>
+    <p class="note small login-foot">No account yet? The admin creates one for you.</p>
   </form>
 </section>
 
@@ -115,15 +119,18 @@
 <section data-screen="home" hidden>
   <div class="toolbar">
     <form class="search" id="homeSearch" role="search"><svg width="20" height="20" aria-hidden="true"><use href="#i-search"/></svg><label class="sr" for="homeQ">Find a participant</label>
-      <input type="search" id="homeQ" placeholder="Find a participant by name or ID…" autocomplete="off" spellcheck="false"><kbd id="homeKey">⌘ K</kbd>
+      <input type="search" id="homeQ" placeholder="Find a participant by name or ID…" autocomplete="off" spellcheck="false">
       <div class="matches" id="homeMatches" hidden></div></form>
     <a class="btn primary end" href="#/new"><svg width="18" height="18" aria-hidden="true"><use href="#i-plus"/></svg>New participant</a>
   </div>
   <header class="head-row"><div class="grow"><h1 class="headline" id="greeting">Hello</h1><p class="sub" id="todayLine">&nbsp;</p></div></header>
+  <div id="liveCards" hidden></div>
   <div class="row">
     <section class="card" aria-labelledby="rec"><div class="card-head"><h2 class="h2" id="rec">Recently added</h2><a class="end note" href="#/participants">View all</a></div><ul class="list" id="recent"></ul></section>
     <section class="card" aria-labelledby="hs"><div class="card-head"><h2 class="h2" id="hs">Headsets</h2><a class="end note" href="#/headsets">Pair a headset</a></div><ul class="list" id="homeHeadsets"></ul></section>
   </div>
+  <section class="card" aria-labelledby="daysTitle"><div class="card-head"><h2 class="h2" id="daysTitle">Last 14 days</h2><span class="note" id="daysCount"></span>
+    <div class="legend end"><span><i style="background: var(--head-a)"></i>Complete</span><span><i style="background: var(--skip-line)"></i>Incomplete</span><span><i style="background: var(--ok-dot)"></i>Running</span></div></div><div class="days" id="days"></div></section>
 </section>
 
 <!-- ============ PARTICIPANTS LIST ============ -->
@@ -298,6 +305,12 @@
 <!-- Every question before something that can't be undone (core.js ask) and the rename box (headsets.js) -->
 <dialog id="confirm" aria-labelledby="cTitle" aria-describedby="cText"><h2 id="cTitle">&nbsp;</h2><p id="cText"></p><menu><button class="btn" type="button" id="cNo">No</button><button class="btn danger" type="button" id="cYes">Yes</button></menu></dialog>
 <dialog id="rename" aria-labelledby="rnTitle"><form id="renameForm" novalidate><h2 id="rnTitle">Rename headset</h2><p>The headset shows the new name at once.</p><label class="field" style="margin-bottom: 20px">Name<input class="input" id="rnName" maxlength="40" autocomplete="off"></label><menu><button class="btn" type="button" id="rnCancel">Cancel</button><button class="btn primary" type="submit">Rename</button></menu></form></dialog>
+
+<!-- ============ The command menu (menu.js), the label beside the mouse and the quick look (touches.js) ============ -->
+<dialog id="menu" aria-label="Search and commands"><label><svg width="20" height="20" aria-hidden="true"><use href="#i-search"/></svg><input id="menuQ" type="text" role="combobox" aria-label="Find a person, a session or an action" aria-expanded="true" aria-controls="menuList" placeholder="Find a person, a session or an action…" autocomplete="off" spellcheck="false"><kbd>Esc</kbd></label>
+  <div id="menuList" role="listbox" aria-label="Results"></div><div class="menu-foot"><span><kbd>↑</kbd><kbd>↓</kbd>Move</span><span><kbd>↵</kbd>Open</span></div></dialog>
+<div class="tip" id="tip" aria-hidden="true"></div>
+<div class="tip" id="look" aria-hidden="true"></div>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 </body>

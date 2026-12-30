@@ -18,12 +18,14 @@ import { $, api, ask, esc, hasSession, initTheme, pauseWord, sessionHref, setHTM
 import * as form from "./form.js";
 import * as headsets from "./headsets.js";
 import * as home from "./home.js";
+import "./menu.js";
 import * as list from "./participants.js";
 import { initPhone } from "./phone.js";
 import * as profile from "./profile.js";
 import * as sessions from "./sessions.js";
 import * as record from "./record.js";
 import * as test from "./test.js";
+import "./touches.js";
 
 const routes = [
   [/^#?\/?$/, "home", () => home.show()],
@@ -180,6 +182,7 @@ $("passwordForm").addEventListener("submit", async (e) => {
 const liveWords = (h) => ({ loading: "getting ready", ready: "ready to start", running: h.phase === "retake" ? "repeating tests" : "test running", paused: pauseWord(h).toLowerCase(),
   review: "tests done, choosing what to repeat", done: "finished, session still open", confirmingCancel: "cancel asked on the headset" })[h.status] || "session open";
 const inTrial = (h) => ["running", "paused"].includes(h.status) && h.trial;
+const short = (h) => `${esc(liveWords(h))}${inTrial(h) ? `, ${h.trial} of ${h.total}` : ""}${h.online ? "" : " (offline)"}`;   // phones
 
 async function checkLive() {
   if (!state.user || state.mustChange) { $("liveBanner").hidden = true; return; }
@@ -193,12 +196,12 @@ async function checkLive() {
   const away = live.filter((h) => here !== sessionHref(h.participant, h.testId));
   $("liveBanner").hidden = !away.length;
   setHTML($("liveBanner"), away.map((h) => `<div class="line"><span class="dot ${h.online ? "ring" : "off"}" aria-hidden="true"></span>
-      <p><strong>${esc(h.participant)}</strong>: ${esc(liveWords(h))}${inTrial(h) ? `, trial ${h.trial} of ${h.total}` : ""} on ${esc(h.name)}${h.online ? "" : " (headset offline)"}</p>
+      <p><strong>${esc(h.participant)}</strong><span class="wide-word">: ${esc(liveWords(h))}${inTrial(h) ? `, trial ${h.trial} of ${h.total}` : ""} on ${esc(h.name)}${h.online ? "" : " (headset offline)"}</span><span class="phone-word"> ${short(h)}</span></p>
       <a class="btn soft sm" href="${sessionHref(h.participant, h.testId)}">Return to session</a></div>`).join(""));
   // phones: the same lines sit above the tabs, in reach of the thumb
   document.body.style.setProperty("--lives", away.length);
   setHTML($("tabLive"), away.map((h) => `<a class="live-line" href="${sessionHref(h.participant, h.testId)}"><span class="dot ${h.online ? "ring" : "off"}" aria-hidden="true"></span>
-      <span><strong>${esc(h.participant)}</strong> ${esc(liveWords(h))}${inTrial(h) ? `, ${h.trial} of ${h.total}` : ""}${h.online ? "" : " (offline)"}</span><strong>Return</strong></a>`).join(""));
+      <span><strong>${esc(h.participant)}</strong> ${short(h)}</span><strong>Return</strong></a>`).join(""));
   // under Sessions: the running session(s) only, nothing when none runs (21 Dec 2026)
   $("navLive").hidden = !live.length;
   setHTML($("navLive"), live.map((h) => `<a class="nav-sub" href="${sessionHref(h.participant, h.testId)}"${here === sessionHref(h.participant, h.testId) ? ' aria-current="page"' : ""}>${esc(h.participant)}<span class="badge live num" style="padding: 0 8px">${inTrial(h) ? `${h.trial} / ${h.total}` : "open"}</span></a>`).join(""));
@@ -212,13 +215,6 @@ initTheme();
 initPhone();
 // "Skip to content" moves the focus itself: following #main would be read as an address and lead Home.
 $("skip").addEventListener("click", (e) => { e.preventDefault(); $("main").focus(); });
-// Cmd/Ctrl+K: the participant search, from any screen
-if (!/Mac|iPhone|iPad/.test(navigator.platform)) $("homeKey").textContent = "Ctrl K";
-document.addEventListener("keydown", (e) => {
-  if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "k" || !state.user || document.querySelector("dialog[open]")) return;
-  e.preventDefault();
-  if (current === "home") $("homeQ").focus(); else { home.focusSearch(); location.hash = "#/"; }
-});
 // /?signin=admin: the admin console sends its sign-in here. It shows the sign-in form even when a doctor is signed in
 // in this browser, since the admin's sign-in is kept apart from the doctor's (21 Dec 2026).
 const forAdmin = new URLSearchParams(location.search).get("signin") === "admin";

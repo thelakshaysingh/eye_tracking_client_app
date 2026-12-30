@@ -1,26 +1,37 @@
-// The dashboard: the greeting with today's one fact, the participant search,
-// the newest participants and the headsets.
+// The dashboard: the greeting with today's one fact, the participant search, the open sessions,
+// the newest participants, the headsets and the sessions of the last 14 days (overview.js).
 
 import { $, api, avatar, esc, fmtToday, fmtWhen, hasSession, headsetWords, sessionHref, setHTML, setTop, startPolling, state } from "./core.js";
+import { drawDays, drawLive } from "./overview.js";
 
 let people = [];
 let headsets = [];
 let summary = null;          // the last GET /api/participants
-let wantSearch = false;      // Cmd/Ctrl+K on another screen: focus the search once this one shows
-export const focusSearch = () => { wantSearch = true; };
+let owner = "";              // whose data is on the page
+let openNow = "";            // the open sessions; when they change, the last 14 days are loaded again
 
 export async function show() {
   setTop({ nav: "home" });
   $("greeting").textContent = `${greetingWord()}, ${state.name}`;
   $("homeQ").value = "";
   $("homeMatches").hidden = true;
-  if (wantSearch) { wantSearch = false; $("homeQ").focus(); }
+  if (owner !== state.user) {                        // another doctor signed in here: never show the earlier one's people
+    owner = state.user;
+    people = [];
+    $("recent").innerHTML = "";
+    setHTML($("homeHeadsets"), "");
+    $("todayLine").textContent = "\u00a0";
+    drawLive([], []);
+    drawDays([]);
+  }
+  loadDays();
   const [pd, hd] = await Promise.all([api("GET", "/api/participants"), api("GET", "/api/headsets")]);
   if (!pd || !hd) return;
   people = pd.participants;
   headsets = hd.headsets;
   summary = pd;
   renderRecent();
+  openNow = openKey();
   render();
   startPolling(refreshHeadsets, 5000);
 }
@@ -32,13 +43,23 @@ function greetingWord() {
 
 async function refreshHeadsets() {
   const hd = await api("GET", "/api/headsets");
-  if (hd) { headsets = hd.headsets; render(); }
+  if (!hd) return;
+  headsets = hd.headsets;
+  render();
+  if (openKey() !== openNow) { openNow = openKey(); loadDays(); }
+}
+
+const openKey = () => headsets.filter(hasSession).map((h) => h.testId).sort().join(" ");
+async function loadDays() {
+  const asked = state.user, data = await api("GET", "/api/sessions");
+  if (data && state.user === asked) drawDays(data.sessions);
 }
 
 /** Everything that depends on the headsets: the grey line, the numbers and the headset list. */
 function render() {
   const online = headsets.filter((h) => h.online).length;
   const today = summary.tests_today;
+  drawLive(headsets, people);
 
   const busy = headsets.find((h) => h.online && ["running", "paused"].includes(h.status));
   const person = busy && people.find((p) => p.id === busy.participant);

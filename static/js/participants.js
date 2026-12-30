@@ -3,6 +3,8 @@
 import { $, acuityText, api, avatar, esc, fmtDate, pill, setTop } from "./core.js";
 
 let people = [];
+/** One row of the list as last loaded: the quick look in touches.js. */
+export const personById = (id) => people.find((p) => p.id === id);
 const filter = () => document.querySelector("#listFilter input:checked").value;      // all | fill | none
 const FILTERS = { all: () => true, fill: (p) => p.to_fill, none: (p) => !p.tests };
 
